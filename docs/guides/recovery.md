@@ -50,7 +50,7 @@ bun wrangler d1 execute kemov --local --file migrations/rollback/0008_add_source
 R2 の `kemov-backup` にある SQL のファイルを、空のデータベースに適用して戻します。やることは次の 3 つです。
 
 1. 戻す先のデータベースに、`migrations/` のすべてのファイルをファイル名の順に適用する
-2. `kemov-backup` のファイルを、`channel` → `video` → `channel_snapshot` → …と `BACKED_UP_TABLES` の順に適用する。`source_whitelist` は最新のファイルを 1 つだけ適用する
+2. `kemov-backup` のファイルを、`channel` → `video` → `channel_snapshot` → …と `BACKED_UP_TABLES` の順に適用する。`channel_snapshot` と `revision` は日ごとのファイルをすべて適用し、ほかの表は最新のファイルを 1 つだけ適用する
 3. 戻った行の数を数える
 
 戻す先は空のデータベースを前提にしています。`kemov` そのものへ戻すときは、先に空にする手順が必要です（[`kemov` そのものへ戻す](#kemov-そのものへ戻す)）。
@@ -83,6 +83,8 @@ done
 bun wrangler r2 object get kemov-backup/channel/2026-09-08.sql --file channel.sql --remote
 bun wrangler d1 execute kemov-restore --remote --file channel.sql
 ```
+
+毎晩まるごと書き直す表は、最新のファイルを 1 つだけ適用します。どの文も `ON CONFLICT DO NOTHING` なので、古いファイルを先に適用すると、その後に変わった行が古いまま残ります。たとえば `genet_stream_deleted_version` の値が古いと、作り直した配信の `version` が、消す前に読んだ画面の `version` と同じ値になることがあります（#317）。日ごとに書く `channel_snapshot` と `revision` は、各日のファイルをすべて適用します。
 
 `footprints_event_member` のファイルが列 `lead` を持たないときは、マイグレーション `0011` より前のバックアップです。`lead` は既定の 0 で戻るので、デビューの主役が消えます。主役の無いデビューは公開できません。このファイルを適用した後で、`0011` の `UPDATE` と同じ文を流し、主役を付け直します。
 
