@@ -23,6 +23,8 @@ function memoryStorage(): Storage & { values: Map<string, string> } {
 let storage: ReturnType<typeof memoryStorage>;
 /** Hands `/slow`'s screen over: its file is read only when the test says so. */
 let readSlow: () => void;
+/** Fails reading `/slow-gone`'s file, when the test says so. */
+let failSlow: () => void;
 
 beforeEach(() => {
   storage = memoryStorage();
@@ -37,6 +39,10 @@ function openPage(overrides: Partial<PageReload> = {}) {
       { path: '/shown', component: lazyPage(() => Promise.resolve(Shown)) },
       { path: '/gone', component: lazyPage(gone) },
       { path: '/slow', component: lazyPage(() => new Promise((resolve) => (readSlow = () => resolve(Shown)))) },
+      {
+        path: '/slow-gone',
+        component: lazyPage(() => new Promise((_, reject) => (failSlow = () => reject(new TypeError('gone'))))),
+      },
       { path: '/other-gone', component: lazyPage(gone) },
       {
         path: '/refused',
@@ -136,6 +142,21 @@ describe('reloadWhenPageFails', () => {
     openPage();
 
     expect(storage.values.size).toBe(0);
+  });
+
+  test('a screen that fails after a later one went through loads nothing', async () => {
+    const { router, assign } = openPage();
+    const failing = router.push('/slow-gone').catch(() => {});
+
+    // Past its guards, and reading its screen's file.
+    await new Promise((resolve) => setTimeout(resolve));
+    await press(router, '/shown');
+    failSlow();
+    await failing;
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(assign).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.path).toBe('/shown');
   });
 
   test('an error that is not a file that could not be read loads nothing', async () => {

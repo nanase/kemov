@@ -65,18 +65,22 @@ export function reloadWhenPageFails(router: Router, reload: PageReload = default
   // What the load that opened this page was for, read once and cleared, so
   // that a load the browser stayed instead of leaves nothing behind.
   let loadedFor = take(reload);
-  // Navigations started so far: a load waiting for writes goes ahead only if
-  // no other started after it - one whose own screen is still being read included.
+  // Navigations started so far, and the number each was started as: a load
+  // goes ahead only for the latest one - not for one whose screen failed after
+  // a later one went through, nor while writes are awaited and another starts,
+  // one whose own screen is still being read included.
   let navigation = 0;
+  const started = new WeakMap<object, number>();
 
-  router.beforeEach(() => {
+  router.beforeEach((to) => {
     navigation += 1;
+    started.set(to, navigation);
   });
 
   router.onError(async (error: unknown, to) => {
-    const current = navigation;
+    const current = started.get(to);
 
-    if (!(error instanceof PageLoadError) || !reload.online()) return;
+    if (!(error instanceof PageLoadError) || current !== navigation || !reload.online()) return;
 
     const href = router.resolve(to).href;
 
