@@ -363,6 +363,11 @@ export const BACKED_UP_TABLES: readonly TableShape[] = [
     conflict: ['video_id'],
   },
   {
+    name: 'genet_stream_deleted_version',
+    columns: ['video_id', 'edit_version'],
+    conflict: ['video_id'],
+  },
+  {
     name: 'genet_performance',
     columns: ['video_id', 'position', 'tune_id', 'description'],
     conflict: ['video_id', 'position'],
@@ -371,13 +376,6 @@ export const BACKED_UP_TABLES: readonly TableShape[] = [
     name: 'genet_scene',
     columns: ['video_id', 'position', 'scene_position', 'style', 'scene_video_id', 'start_seconds'],
     conflict: ['video_id', 'position', 'scene_position'],
-  },
-  // Without it, a stream deleted before a restore and created again after
-  // it would start at version 0 again (#317).
-  {
-    name: 'genet_stream_deleted_version',
-    columns: ['video_id', 'edit_version'],
-    conflict: ['video_id'],
   },
   // Before publication, which references it by revision_id: applying
   // publication's file first would refuse a row whose revision is not there
