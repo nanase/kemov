@@ -40,7 +40,17 @@ export function useUnsavedGuard(isDirty: () => boolean, discard: () => void): vo
     // is still the current one clears it.
     if (current === guard) current = null;
   });
-  onBeforeRouteLeave(() => !isDirty() || window.confirm(EDITING_TEXT.confirmDiscard));
+  // Agreeing throws the changes away here, as confirmDiscard does: a screen
+  // whose file a deploy replaced is opened by loading the page again
+  // (lib/page-load.ts), and the tab-close warning would ask a second time.
+  onBeforeRouteLeave(() => {
+    if (!isDirty()) return true;
+    if (!window.confirm(EDITING_TEXT.confirmDiscard)) return false;
+
+    discard();
+
+    return true;
+  });
 }
 
 /**
