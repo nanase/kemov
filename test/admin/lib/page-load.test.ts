@@ -21,6 +21,8 @@ function memoryStorage(): Storage & { values: Map<string, string> } {
 }
 
 let storage: ReturnType<typeof memoryStorage>;
+/** Hands `/slow`'s screen over: its file is read only when the test says so. */
+let readSlow: () => void;
 
 beforeEach(() => {
   storage = memoryStorage();
@@ -34,6 +36,7 @@ function openPage(overrides: Partial<PageReload> = {}) {
       { path: '/', component: Shown },
       { path: '/shown', component: lazyPage(() => Promise.resolve(Shown)) },
       { path: '/gone', component: lazyPage(gone) },
+      { path: '/slow', component: lazyPage(() => new Promise((resolve) => (readSlow = () => resolve(Shown)))) },
       { path: '/other-gone', component: lazyPage(gone) },
       {
         path: '/refused',
@@ -190,6 +193,26 @@ describe('reloadWhenPageFails', () => {
       await new Promise((resolve) => setTimeout(resolve));
 
       expect(assign).not.toHaveBeenCalled();
+    });
+
+    test('a screen still being read meanwhile calls the load off', async () => {
+      const { router, assign } = openPage({ writesSettled });
+
+      await press(router, '/gone');
+
+      const opening = router.push('/slow');
+
+      // Past its guards, and reading its screen's file.
+      await new Promise((resolve) => setTimeout(resolve));
+      land();
+      await new Promise((resolve) => setTimeout(resolve));
+
+      expect(assign).not.toHaveBeenCalled();
+
+      readSlow();
+      await opening;
+
+      expect(router.currentRoute.value.path).toBe('/slow');
     });
 
     test('a screen opened meanwhile calls the load off', async () => {

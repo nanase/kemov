@@ -65,11 +65,16 @@ export function reloadWhenPageFails(router: Router, reload: PageReload = default
   // What the load that opened this page was for, read once and cleared, so
   // that a load the browser stayed instead of leaves nothing behind.
   let loadedFor = take(reload);
-  // The last navigation: a load waiting for writes goes ahead only if no other came after it.
+  // Navigations started so far: a load waiting for writes goes ahead only if
+  // no other started after it - one whose own screen is still being read included.
   let navigation = 0;
 
+  router.beforeEach(() => {
+    navigation += 1;
+  });
+
   router.onError(async (error: unknown, to) => {
-    const current = ++navigation;
+    const current = navigation;
 
     if (!(error instanceof PageLoadError) || !reload.online()) return;
 
@@ -92,10 +97,7 @@ export function reloadWhenPageFails(router: Router, reload: PageReload = default
   });
 
   router.afterEach((_to, _from, failure) => {
-    if (failure !== undefined) return;
-
-    navigation += 1;
-    loadedFor = null;
+    if (failure === undefined) loadedFor = null;
   });
 }
 
