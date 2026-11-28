@@ -2196,6 +2196,20 @@ describe('a screen that read a stream since deleted and created again under the 
     expect(await revisionRows('genet_stream')).toEqual([]);
   });
 
+  test('a publish whose batch runs after the delete and the create answers 409, logs nothing and leaves the JSON without it', async () => {
+    const { videoId } = await createPerformableStream();
+    const read = await fieldsOf(videoId);
+    const recreatedFirst = beforeNextBatch(env, () => deleteAndCreateAgain(videoId));
+
+    const response = await publishStream(recreatedFirst, videoId, { ...read, title: '古い画面の公開' }, LATER);
+
+    expect(response.status).toEqual(409);
+    expect(await streamTitle(videoId)).toEqual('作り直した下書き');
+    expect(await streamStatus(videoId)).toEqual('draft');
+    expect(await revisionRows('genet_stream')).toEqual([]);
+    expect((await readPublished())?.streams ?? []).toEqual([]);
+  });
+
   test('a delete answers 409 and leaves the stream created again', async () => {
     const { videoId } = await createPerformableStream();
     const read = await fieldsOf(videoId);

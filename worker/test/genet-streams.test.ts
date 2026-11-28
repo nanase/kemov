@@ -339,6 +339,21 @@ describe('deleteStream', () => {
     expect(await deletedVersionOf(videoId)).toEqual(5);
   });
 
+  test('does not lower the version kept before, for a stream created again with SQL alone', async () => {
+    const videoId = await createValidStream();
+
+    await env.DB.prepare('UPDATE genet_stream SET edit_version = 5 WHERE video_id = ?1').bind(videoId).run();
+    await deleteStream(env, videoId);
+    await env.DB.prepare(
+      `INSERT INTO genet_stream (video_id, video_type, title, published_at) VALUES (?1, 'live', 't', '2026-01-01T00:00:00Z')`,
+    )
+      .bind(videoId)
+      .run();
+
+    expect((await deleteStream(env, videoId)).status).toEqual(200);
+    expect(await deletedVersionOf(videoId)).toEqual(5);
+  });
+
   // The readStream check and this function's own batch are two round trips,
   // so a concurrent publishStream can land in between - rigs
   // env.DB.prepare to publish the stream right after that read resolves,

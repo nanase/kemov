@@ -2,8 +2,10 @@
 --
 -- Read docs/guides/recovery.md first.
 --
--- The code this rolls back to neither reads nor writes the table, so
--- nothing is lost but the versions it kept.
+-- The code this rolls back to neither reads nor writes the table. The
+-- versions it kept are lost with it: once 0019 is applied again, a stream
+-- deleted before this runs and created again under the same video ID
+-- starts at 0, and #317's guard does not hold for it.
 
 DROP TABLE genet_stream_deleted_version;
 

@@ -865,7 +865,9 @@ export async function deleteStream(env: Env, videoId: string, body: Record<strin
   // INSERT is gated on the row EXISTS finds at batch time. One that deleted
   // nothing found the stream published, saved since the version the screen
   // read (#309), or already gone. The version it is deleted at is kept for
-  // createStream (#317), from the same row the last statement deletes.
+  // createStream (#317), from the same row the last statement deletes, and
+  // never lowers the one kept before: a row created with SQL alone starts
+  // at 0 whatever was kept.
   const results = await env.DB.batch([
     env.DB.prepare(
       `DELETE FROM genet_scene
@@ -880,7 +882,7 @@ export async function deleteStream(env: Env, videoId: string, body: Record<strin
     env.DB.prepare(
       `INSERT INTO genet_stream_deleted_version (video_id, edit_version)
        SELECT video_id, edit_version FROM genet_stream WHERE video_id = ?1 AND status <> 'published' AND edit_version = ?2
-           ON CONFLICT (video_id) DO UPDATE SET edit_version = excluded.edit_version`,
+           ON CONFLICT (video_id) DO UPDATE SET edit_version = MAX(genet_stream_deleted_version.edit_version, excluded.edit_version)`,
     ).bind(videoId, held.whileVersion),
     env.DB.prepare(`DELETE FROM genet_stream WHERE video_id = ?1 AND status <> 'published' AND edit_version = ?2`).bind(
       videoId,
