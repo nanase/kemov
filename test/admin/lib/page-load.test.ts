@@ -180,6 +180,18 @@ describe('reloadWhenPageFails', () => {
       expect(assign).toHaveBeenCalledExactlyOnceWith('/gone');
     });
 
+    test('going offline meanwhile calls the load off', async () => {
+      let online = true;
+      const { router, assign } = openPage({ writesSettled, online: () => online });
+
+      await press(router, '/gone');
+      online = false;
+      land();
+      await new Promise((resolve) => setTimeout(resolve));
+
+      expect(assign).not.toHaveBeenCalled();
+    });
+
     test('a screen opened meanwhile calls the load off', async () => {
       const { router, assign } = openPage({ writesSettled });
 

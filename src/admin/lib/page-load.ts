@@ -79,7 +79,8 @@ export function reloadWhenPageFails(router: Router, reload: PageReload = default
 
     await reload.writesSettled();
 
-    if (current !== navigation) return;
+    // Asked again: the network can go while the writes are on their way.
+    if (current !== navigation || !reload.online()) return;
 
     try {
       reload.storage().setItem(RELOADED_KEY, href);
