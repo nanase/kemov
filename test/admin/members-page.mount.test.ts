@@ -1,4 +1,5 @@
 import { flushPromises, type DOMWrapper, type VueWrapper } from '@vue/test-utils';
+import type { Router } from 'vue-router';
 
 import type { Member } from '@/admin/lib/members';
 import { clearDraft } from '@/admin/lib/members-draft';
@@ -309,5 +310,42 @@ describe('MembersPage.vue while the list is being read', () => {
 
     expect(wrapper.get('.inspector').attributes('inert')).toBeUndefined();
     expect(button('.toolbar', '再読み込み').element.disabled).toBe(false);
+  });
+});
+
+// #320: the page is loaded again from another screen too, when a screen's file a deploy replaced cannot be read.
+describe('MembersPage.vue’s unsaved list, once another screen is open', () => {
+  let router: Router;
+
+  beforeEach(async () => {
+    wrapper.unmount();
+    wrapper = await mountPage(MembersPage, {
+      routes: [{ path: '/elsewhere', component: { render: () => null } }],
+      setUp: (r) => (router = r),
+    });
+    await flushPromises();
+  });
+
+  /** Whether closing the tab or loading the page again has the browser ask first. */
+  function unloadAsked(): boolean {
+    const unload = new Event('beforeunload', { cancelable: true });
+
+    window.dispatchEvent(unload);
+
+    return unload.defaultPrevented;
+  }
+
+  test('the browser still asks before the page is closed or loaded again', async () => {
+    await moveARow();
+    await router.push('/elsewhere');
+
+    expect(wrapper.find('.toolbar').exists()).toBe(false);
+    expect(unloadAsked()).toBe(true);
+  });
+
+  test('with nothing moved, it does not', async () => {
+    await router.push('/elsewhere');
+
+    expect(unloadAsked()).toBe(false);
   });
 });

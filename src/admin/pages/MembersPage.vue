@@ -39,7 +39,7 @@ import {
   type MemberFormFields,
   type NewMemberFields,
 } from '../lib/members';
-import { clearDraft, draft } from '../lib/members-draft';
+import { clearDraft, draft, warnWhileDraft } from '../lib/members-draft';
 import { forgetPublicData, previewOpen } from '../lib/preview';
 import { showToast } from '../lib/toast';
 import { EDITING_TEXT } from '../lib/editing';
@@ -535,18 +535,16 @@ function pickColor(key: ColorKey, event: Event): void {
   activeFields.value[key] = (event.target as HTMLInputElement).value;
 }
 
-// Closing or reloading the tab loses `draft`; only the browser's own
-// confirmation is shown, so this screen adds no sentence of its own.
-function warnBeforeUnload(event: BeforeUnloadEvent): void {
-  if (dirty.value) event.preventDefault();
-}
+// Closing or reloading the tab loses `draft` (lib/members-draft.ts's
+// `warnWhileDraft`). While this screen is open, its own `dirty` says whether it does.
+let stopWarning = (): void => {};
 
 onMounted(() => {
-  window.addEventListener('beforeunload', warnBeforeUnload);
+  stopWarning = warnWhileDraft(() => dirty.value);
   void load();
 });
 
-onBeforeUnmount(() => window.removeEventListener('beforeunload', warnBeforeUnload));
+onBeforeUnmount(() => stopWarning());
 
 useCrumbDetail(() => (newForm.value ? MEMBER_TEXT.addHeading : activeFields.value ? activeName.value : null));
 
