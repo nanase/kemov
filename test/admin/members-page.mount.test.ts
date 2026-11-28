@@ -421,6 +421,17 @@ describe('MembersPage.vue while the list is being read, with a row moved', () =>
     expect(shown()).toEqual({ row: expect.stringContaining(THIRD.name), field: THIRD.name });
   });
 
+  test('a row’s ↑↓ still move it, and the moved order is kept once the list is read', async () => {
+    await startReading();
+    await moveButton(THIRD.name, '上').trigger('click');
+
+    expect(order()).toEqual([THIRD.name, FIRST.name, SECOND.name]);
+
+    await answerHeld();
+
+    expect(order()).toEqual([THIRD.name, FIRST.name, SECOND.name]);
+  });
+
   // The edit panel is inert meanwhile, so no click reaches these in a browser; pressed here, their handlers refuse.
   test.each([
     ['保存', () => wrapper.get('.inspector-foot button.primary').trigger('click')],
