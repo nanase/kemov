@@ -189,12 +189,15 @@ describe('reloadWhenPageFails', () => {
     expect(router.currentRoute.value.path).toBe('/shown');
   });
 
-  test('an error that is not a file that could not be read loads nothing', async () => {
+  test('an error that is not a file that could not be read loads nothing, and is still logged', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { router, assign } = openPage();
 
     await press(router, '/refused');
 
     expect(assign).not.toHaveBeenCalled();
+    expect(logged).toHaveBeenCalledWith(expect.objectContaining({ message: 'a guard’s own error' }));
+    logged.mockRestore();
   });
 
   test('offline, loads nothing: the read failed for want of a network, not for a deploy', async () => {
@@ -357,6 +360,20 @@ describe('reloadWhenPageFails', () => {
         expect(assign).not.toHaveBeenCalled();
         expect(router.currentRoute.value.path).toBe('/shown');
       });
+    });
+
+    test('a navigation asked for just before, which this one overtook before its beforeEach (cancelled), does not call it off', async () => {
+      const { router, assign } = openPage({ writesSettled });
+      // Asked for in the same turn: the first is overtaken while its leave guards still run.
+      const overtaken = router.push('/slow').catch(() => {});
+      const failing = router.push('/gone').catch(() => {});
+
+      await overtaken;
+      await failing;
+      await new Promise((resolve) => setTimeout(resolve));
+      await landWrites();
+
+      expect(assign).toHaveBeenCalledExactlyOnceWith('/gone');
     });
 
     test('a navigation asked for before, which this one overtook (cancelled), does not call it off', async () => {

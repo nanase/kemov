@@ -1,4 +1,4 @@
-import type { RouteComponent, Router } from 'vue-router';
+import { isNavigationFailure, NavigationFailureType, type RouteComponent, type Router } from 'vue-router';
 
 import { writesSettled } from './api';
 
@@ -78,8 +78,9 @@ export function reloadWhenPageFails(router: Router, reload: PageReload = default
   //   pressed again (duplicated), or leaving refused by the edit panel's
   //   guard (aborted).
   //
-  // A navigation another overtook (cancelled) is not numbered again as it
-  // ends, or it would call off the load the one that overtook it asks for.
+  // A navigation another overtook (cancelled) is not numbered as it ends,
+  // whether before beforeEach or after: the one that overtook it is numbered
+  // itself, and numbering this one too would call off the load it asks for.
   let navigation = 0;
   const numbered = new WeakMap<object, number>();
 
@@ -89,6 +90,9 @@ export function reloadWhenPageFails(router: Router, reload: PageReload = default
   });
 
   router.onError(async (error: unknown, to) => {
+    // The router logs a navigation's error only while no listener is set: this one says it instead.
+    console.error(error);
+
     const current = numbered.get(to);
 
     if (!(error instanceof PageLoadError) || current !== navigation || !reload.online()) return;
@@ -113,7 +117,13 @@ export function reloadWhenPageFails(router: Router, reload: PageReload = default
 
   router.afterEach((to, _from, failure) => {
     if (failure === undefined) loadedFor = null;
-    if (!numbered.has(to)) navigation += 1;
+    if (
+      !numbered.has(to) &&
+      (isNavigationFailure(failure, NavigationFailureType.duplicated) ||
+        isNavigationFailure(failure, NavigationFailureType.aborted))
+    ) {
+      navigation += 1;
+    }
   });
 }
 
@@ -132,7 +142,12 @@ function take(reload: PageReload): string | null {
 
 function defaultReload(): PageReload {
   return {
-    assign: (href) => window.location.assign(href),
+    assign: (href) => {
+      // To the URL already open, assign() with a fragment only scrolls, and the
+      // page is not loaded again; reload() loads it, fragment and all.
+      if (new URL(href, window.location.href).href === window.location.href) window.location.reload();
+      else window.location.assign(href);
+    },
     storage: () => window.sessionStorage,
     online: () => window.navigator.onLine,
     writesSettled,

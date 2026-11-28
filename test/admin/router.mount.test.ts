@@ -12,6 +12,10 @@ vi.mock('@/admin/pages/FootprintsPage.vue', () => {
   throw new TypeError('Failed to fetch dynamically imported module');
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 test('a screen that cannot be read loads the page again at its URL under /admin/', async () => {
   const assign = vi.fn<(href: string) => void>();
 
@@ -21,4 +25,17 @@ test('a screen that cannot be read loads the page again at its URL under /admin/
 
   await vi.waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith('/admin/footprints'));
   expect(sessionStorage.getItem('kemov-admin-page-reload')).toBe('/admin/footprints');
+});
+
+// assign() to the URL already open, with a fragment, only scrolls.
+test('a screen at the URL already open loads the page again through reload()', async () => {
+  const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+  const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+
+  sessionStorage.clear();
+  window.history.replaceState(null, '', '/admin/footprints#notes');
+  await router.push('/footprints#notes').catch(() => {});
+
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  expect(assign).not.toHaveBeenCalled();
 });
