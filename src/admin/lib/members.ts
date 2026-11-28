@@ -102,6 +102,9 @@ export const MEMBER_TEXT = {
   removeCancel: 'キャンセル',
   hasRecords: '記録があるため削除できません',
   removed: '削除しました',
+  /** The save or 削除 went through, and the read of the list after it did not: the list and the panel still show what was read before. */
+  savedReadFailed: '保存しましたが読み込みに失敗しました',
+  removedReadFailed: '削除しましたが読み込みに失敗しました',
   listChanged: '別の画面で変更されたため保存できませんでした',
   pickColor: (label: string) => `${label} の色を選択`,
   rowErrorLead: (name: string, channelId: string) =>
