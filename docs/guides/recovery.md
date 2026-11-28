@@ -132,6 +132,7 @@ DELETE FROM genet_tune_score;
 DELETE FROM genet_tune_attribute_person;
 DELETE FROM genet_tune_attribute;
 DELETE FROM genet_stream;
+DELETE FROM genet_stream_deleted_version;
 DELETE FROM genet_tune;
 DELETE FROM genet_person;
 DELETE FROM subscriber_milestone_source;

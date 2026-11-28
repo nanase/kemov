@@ -108,7 +108,7 @@ async function insertSnapshot(channelId: string, fetchedAt: string): Promise<voi
 }
 
 /**
- * One row of every table #144 and #225 added to `BACKED_UP_TABLES`, wired together so
+ * One row of every table #144, #225 and #317 added to `BACKED_UP_TABLES`, wired together so
  * every foreign key among them is satisfied. Depends on `seed`'s `channel`
  * ('UCaaa') and `video` ('vid1') rows.
  *
@@ -193,6 +193,7 @@ async function seedAdminTables(): Promise<void> {
   )
     .bind('gvid1')
     .run();
+  await env.DB.prepare("INSERT INTO genet_stream_deleted_version (video_id, edit_version) VALUES ('gvid2', 3)").run();
 
   let revisionId = 0;
 
@@ -260,6 +261,7 @@ describe('runBackup', () => {
       backupKey('genet_person', '2026-09-08'),
       backupKey('genet_scene', '2026-09-08'),
       backupKey('genet_stream', '2026-09-08'),
+      backupKey('genet_stream_deleted_version', '2026-09-08'),
       backupKey('genet_tune', '2026-09-08'),
       backupKey('genet_tune_attribute', '2026-09-08'),
       backupKey('genet_tune_attribute_person', '2026-09-08'),
