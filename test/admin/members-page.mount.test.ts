@@ -1,15 +1,18 @@
 import { flushPromises, type DOMWrapper, type VueWrapper } from '@vue/test-utils';
 
-import type { Member } from '@/admin/lib/members';
+import { MEMBER_TEXT, type Member } from '@/admin/lib/members';
 import { clearDraft } from '@/admin/lib/members-draft';
+import { toastMessage } from '@/admin/lib/toast';
 import MembersPage from '@/admin/pages/MembersPage.vue';
 
 import { mountPage } from './mount-page';
 
 /**
- * MembersPage.vue while a request is under way (#292, #296): nothing changes
- * what the edit panel shows or starts another request until it is answered,
- * and everything does again once it is.
+ * MembersPage.vue while a request is under way (#292, #296, #315): nothing
+ * changes what the edit panel shows or starts another request until it is
+ * answered, and everything does again once it is. Reading the list counts too,
+ * except that a row can still be moved. The toast after a save or a 削除 also
+ * says whether the read of the list that follows it failed.
  *
  * A button is stopped twice: it is disabled, and its handler returns. A
  * disabled button gets no click, here as in a browser, so each test that
@@ -55,10 +58,16 @@ let held: string;
 let release: () => void;
 /** What the list's 保存 is answered with. */
 let listSaveAnswer: { status: number; body: unknown };
+/** Whether reading the list fails: set by the tests of a read that fails after a save. */
+let readFails: boolean;
 let wrapper: VueWrapper;
 
 function answerFor(request: string): { status: number; body: unknown } {
-  if (request === 'GET /members') return { status: 200, body: { members: [FIRST, SECOND, THIRD] } };
+  if (request === 'GET /members') {
+    return readFails
+      ? { status: 500, body: { error: '一覧を読めません' } }
+      : { status: 200, body: { members: [FIRST, SECOND, THIRD] } };
+  }
   if (request === 'PUT /members') return listSaveAnswer;
   if (request.startsWith('GET /channel-lookup/')) {
     return { status: 200, body: { channelId: ADDED.channelId, title: ADDED.name, iconDataUrl: null } };
@@ -96,6 +105,21 @@ function shown(): { row: string; field: string } {
     row: wrapper.get('tbody tr[aria-selected="true"]').text(),
     field: wrapper.get<HTMLInputElement>('#f-name').element.value,
   };
+}
+
+/** The members' names in the order the rows show them. */
+function order(): string[] {
+  const names = [FIRST.name, SECOND.name, THIRD.name, ADDED.name];
+
+  return wrapper.findAll('tbody tr').map((tr) => names.find((name) => tr.text().includes(name)) ?? tr.text());
+}
+
+function moveButton(name: string, way: '上' | '下'): DOMWrapper<HTMLButtonElement> {
+  const found = wrapper.find<HTMLButtonElement>(`button[aria-label="${name}を${way}へ移動"]`);
+
+  if (!found.exists()) throw new Error(`no ${way} button for ${name}`);
+
+  return found;
 }
 
 function button(within: string, label: string): DOMWrapper<HTMLButtonElement> {
@@ -197,6 +221,8 @@ beforeEach(async () => {
     throw new Error('no request is held');
   };
   listSaveAnswer = { status: 200, body: {} };
+  readFails = false;
+  toastMessage.value = null;
   vi.stubGlobal('fetch', fakeFetch);
   vi.stubGlobal('confirm', fakeConfirm);
 
@@ -265,6 +291,34 @@ describe.each(BUSY)('MembersPage.vue while $name is under way', (busy) => {
 
     expectItRan();
   });
+
+  // The first move made by `start` leaves さんばん in the middle, where both its buttons would work.
+  test('a row’s ↑↓ are refused, and move the row once it is answered', async () => {
+    await start(busy);
+
+    const before = order();
+
+    expect(before.indexOf(THIRD.name)).toBe(1);
+    expect(moveButton(THIRD.name, '上').element.disabled).toBe(true);
+    expect(moveButton(THIRD.name, '下').element.disabled).toBe(true);
+
+    // Checked after each press: ↑ and then ↓ would put the row back where it was.
+    await pressPastDisabled(moveButton(THIRD.name, '上'));
+
+    expect(order()).toEqual(before);
+
+    await pressPastDisabled(moveButton(THIRD.name, '下'));
+
+    expect(order()).toEqual(before);
+
+    await answerHeld();
+
+    const at = order().indexOf(THIRD.name);
+
+    await moveButton(THIRD.name, '上').trigger('click');
+
+    expect(order().indexOf(THIRD.name)).toBe(at - 1);
+  });
 });
 
 // The list's 保存 is left out: it clears the banner as it starts.
@@ -309,5 +363,153 @@ describe('MembersPage.vue while the list is being read', () => {
 
     expect(wrapper.get('.inspector').attributes('inert')).toBeUndefined();
     expect(button('.toolbar', '再読み込み').element.disabled).toBe(false);
+  });
+});
+
+describe('MembersPage.vue while the list is being read, with a row moved', () => {
+  /** Moves a row, then presses 再読み込み with the list's answer held. */
+  async function startReading(): Promise<void> {
+    await moveARow();
+    held = 'GET /members';
+    await button('.toolbar', '再読み込み').trigger('click');
+    await flushPromises();
+
+    expect(requests).toEqual(['GET /members', 'GET /members']);
+  }
+
+  /** Nothing has moved: the first member is shown, the list is still unsaved, and no request was added. */
+  function expectUnmovedWhileReading(): void {
+    expect(shown()).toEqual({ row: expect.stringContaining(FIRST.name), field: FIRST.name });
+    expect(wrapper.get('.toolbar').text()).toContain('未保存');
+    expect(requests).toEqual(['GET /members', 'GET /members']);
+  }
+
+  test.each([
+    ['元に戻す', () => expect(wrapper.get('.toolbar').text()).not.toContain('未保存')],
+    ['保存', () => expect(requests.slice(-2)).toEqual(['PUT /members', 'GET /members'])],
+    ['＋ メンバーを追加', () => expect(wrapper.get('.inspector h3').text()).toBe('新しいメンバー')],
+  ])('the toolbar’s %s is refused, and does what it does once the list is read', async (label, expectItRan) => {
+    await startReading();
+
+    expect(button('.toolbar', label).element.disabled).toBe(true);
+
+    await pressPastDisabled(button('.toolbar', label));
+
+    expectUnmovedWhileReading();
+
+    await answerHeld();
+    await button('.toolbar', label).trigger('click');
+    await flushPromises();
+
+    expectItRan();
+  });
+
+  test.each([
+    ['a click', (tr: DOMWrapper<HTMLTableRowElement>) => tr.trigger('click')],
+    ['Enter', (tr: DOMWrapper<HTMLTableRowElement>) => tr.trigger('keydown', { key: 'Enter' })],
+    ['Space', (tr: DOMWrapper<HTMLTableRowElement>) => tr.trigger('keydown', { key: ' ' })],
+  ])('%s on another row keeps the first member, and chooses the row once the list is read', async (_, press) => {
+    await startReading();
+    await press(row(THIRD.name));
+    await flushPromises();
+
+    expectUnmovedWhileReading();
+
+    await answerHeld();
+    await press(row(THIRD.name));
+
+    expect(shown()).toEqual({ row: expect.stringContaining(THIRD.name), field: THIRD.name });
+  });
+
+  // The edit panel is inert meanwhile, so no click reaches these in a browser; pressed here, their handlers refuse.
+  test.each([
+    ['保存', () => wrapper.get('.inspector-foot button.primary').trigger('click')],
+    [
+      '削除を確定',
+      async () => {
+        await button('.inspector-foot', '削除').trigger('click');
+        await button('.inspector-foot', '削除を確定').trigger('click');
+      },
+    ],
+  ])('the edit panel’s %s sends nothing', async (_, press) => {
+    await startReading();
+    await press();
+    await flushPromises();
+
+    expectUnmovedWhileReading();
+  });
+});
+
+describe('MembersPage.vue while the list is being read over the 該当の行を表示 banner', () => {
+  test('該当の行を表示 is refused, and shows the added member once the list is read', async () => {
+    await leaveRowErrorBanner();
+    held = 'GET /members';
+    // Asks about what is typed over the first member, and is told yes.
+    await button('.toolbar', '再読み込み').trigger('click');
+    await flushPromises();
+
+    expect(requests.at(-1)).toBe('GET /members');
+    expect(button('.panel', '該当の行を表示').element.disabled).toBe(true);
+
+    await pressPastDisabled(button('.panel', '該当の行を表示'));
+
+    expect(shown()).toEqual({ row: expect.stringContaining(FIRST.name), field: FIRST.name });
+
+    await answerHeld();
+    await button('.panel', '該当の行を表示').trigger('click');
+    await flushPromises();
+
+    expect(shown()).toEqual({ row: expect.stringContaining(ADDED.name), field: ADDED.name });
+  });
+});
+
+/** A save or a 削除 that the server takes, followed by a read of the list. */
+const WRITES = [
+  {
+    name: 'a row’s 保存',
+    press: async () => {
+      await wrapper.get('#f-name').setValue(TYPED);
+      await wrapper.get('.inspector-foot button.primary').trigger('click');
+    },
+    done: '保存しました',
+    readFailed: MEMBER_TEXT.savedReadFailed,
+  },
+  {
+    name: 'the list’s 保存',
+    press: async () => {
+      await moveARow();
+      await button('.toolbar', '保存').trigger('click');
+    },
+    done: '保存しました',
+    readFailed: MEMBER_TEXT.savedReadFailed,
+  },
+  {
+    name: 'a 削除',
+    press: async () => {
+      await button('.inspector-foot', '削除').trigger('click');
+      await button('.inspector-foot', '削除を確定').trigger('click');
+    },
+    done: MEMBER_TEXT.removed,
+    readFailed: MEMBER_TEXT.removedReadFailed,
+  },
+];
+
+describe.each(WRITES)('MembersPage.vue after $name', (write) => {
+  test('says it is done once the list is read again', async () => {
+    await write.press();
+    await flushPromises();
+
+    expect(toastMessage.value).toBe(write.done);
+    expect(wrapper.text()).not.toContain('読み込みに失敗しました');
+  });
+
+  test('says the list could not be read when reading it again fails', async () => {
+    readFails = true;
+    await write.press();
+    await flushPromises();
+
+    expect(requests.at(-1)).toBe('GET /members');
+    expect(toastMessage.value).toBe(write.readFailed);
+    expect(wrapper.text()).toContain('読み込みに失敗しました');
   });
 });
