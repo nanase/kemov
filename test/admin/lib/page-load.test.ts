@@ -5,6 +5,8 @@ import { lazyPage, PageLoadError, reloadWhenPageFails, type PageReload } from '@
 /** What the browser throws for a screen's file that is gone: the import is refused. */
 const gone = (): Promise<never> => Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
 const Shown = { render: () => null };
+/** Whether the screen at `/` refuses to be left, as an edit panel with changes does when the answer is no. */
+let refuseLeaving = false;
 
 type Storage = ReturnType<PageReload['storage']>;
 
@@ -28,6 +30,7 @@ let failSlow: () => void;
 
 beforeEach(() => {
   storage = memoryStorage();
+  refuseLeaving = false;
 });
 
 /** One page of the tab: a router of its own, and the loads it asks for. */
@@ -44,6 +47,9 @@ function openPage(overrides: Partial<PageReload> = {}) {
         component: lazyPage(() => new Promise((_, reject) => (failSlow = () => reject(new TypeError('gone'))))),
       },
       { path: '/other-gone', component: lazyPage(gone) },
+      { path: '/closed', component: Shown, beforeEnter: () => false },
+      { path: '/to-shown', component: Shown, beforeEnter: () => '/shown' },
+      { path: '/to-gone', component: Shown, beforeEnter: () => '/gone' },
       {
         path: '/refused',
         component: Shown,
@@ -54,6 +60,12 @@ function openPage(overrides: Partial<PageReload> = {}) {
     ],
   });
   const assign = vi.fn<(href: string) => void>();
+
+  // What onBeforeRouteLeave adds for a mounted edit panel (lib/unsaved-guard.ts); nothing is mounted here.
+  router
+    .getRoutes()
+    .find((record) => record.path === '/')!
+    .leaveGuards.add(() => !refuseLeaving);
 
   reloadWhenPageFails(router, {
     assign,
@@ -159,6 +171,24 @@ describe('reloadWhenPageFails', () => {
     expect(router.currentRoute.value.path).toBe('/shown');
   });
 
+  test('pressing the screen already open while another is read keeps the open one', async () => {
+    const { router, assign } = openPage();
+
+    await press(router, '/shown');
+
+    const failing = router.push('/slow-gone').catch(() => {});
+
+    // Past its guards, and reading its screen's file.
+    await new Promise((resolve) => setTimeout(resolve));
+    await press(router, '/shown');
+    failSlow();
+    await failing;
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(assign).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.path).toBe('/shown');
+  });
+
   test('an error that is not a file that could not be read loads nothing', async () => {
     const { router, assign } = openPage();
 
@@ -189,7 +219,18 @@ describe('reloadWhenPageFails', () => {
 
   describe('while a write is on its way', () => {
     let land: () => void;
-    const writesSettled = () => new Promise<void>((resolve) => (land = resolve));
+    let writes: Promise<void>;
+    const writesSettled = () => writes;
+
+    beforeEach(() => {
+      writes = new Promise<void>((resolve) => (land = resolve));
+    });
+
+    /** Lands the writes, and lets what waited on them go ahead. */
+    async function landWrites(): Promise<void> {
+      land();
+      await new Promise((resolve) => setTimeout(resolve));
+    }
 
     test('waits for it to land, then loads the page again', async () => {
       const { router, assign } = openPage({ writesSettled });
@@ -198,8 +239,7 @@ describe('reloadWhenPageFails', () => {
 
       expect(assign).not.toHaveBeenCalled();
 
-      land();
-      await new Promise((resolve) => setTimeout(resolve));
+      await landWrites();
 
       expect(assign).toHaveBeenCalledExactlyOnceWith('/gone');
     });
@@ -210,42 +250,135 @@ describe('reloadWhenPageFails', () => {
 
       await press(router, '/gone');
       online = false;
-      land();
-      await new Promise((resolve) => setTimeout(resolve));
+      await landWrites();
 
       expect(assign).not.toHaveBeenCalled();
     });
 
-    test('a screen still being read meanwhile calls the load off', async () => {
+    // Each way the navigation asked for next can end: only the one asked for last is loaded again.
+    describe('a navigation asked for meanwhile', () => {
+      test('that goes through calls the load off', async () => {
+        const { router, assign } = openPage({ writesSettled });
+
+        await press(router, '/gone');
+        await press(router, '/shown');
+        await landWrites();
+
+        expect(assign).not.toHaveBeenCalled();
+        expect(router.currentRoute.value.path).toBe('/shown');
+      });
+
+      test('whose screen is still being read calls the load off', async () => {
+        const { router, assign } = openPage({ writesSettled });
+
+        await press(router, '/gone');
+
+        const opening = router.push('/slow');
+
+        // Past its guards, and reading its screen's file.
+        await new Promise((resolve) => setTimeout(resolve));
+        await landWrites();
+
+        expect(assign).not.toHaveBeenCalled();
+
+        readSlow();
+        await opening;
+
+        expect(router.currentRoute.value.path).toBe('/slow');
+      });
+
+      test('whose own screen cannot be read is the one loaded again', async () => {
+        const { router, assign } = openPage({ writesSettled });
+
+        await press(router, '/gone');
+        await press(router, '/other-gone');
+        await landWrites();
+
+        expect(assign).toHaveBeenCalledExactlyOnceWith('/other-gone');
+      });
+
+      test('that leaving refuses (aborted, before beforeEach) calls the load off', async () => {
+        const { router, assign } = openPage({ writesSettled });
+
+        // On the screen at `/`, which a navigation then leaves.
+        await press(router, '/');
+        await press(router, '/gone');
+        refuseLeaving = true;
+        await press(router, '/shown');
+        await landWrites();
+
+        expect(assign).not.toHaveBeenCalled();
+        expect(router.currentRoute.value.path).toBe('/');
+      });
+
+      test('that a later guard stops (aborted, after beforeEach) calls the load off', async () => {
+        const { router, assign } = openPage({ writesSettled });
+
+        await press(router, '/gone');
+        await press(router, '/closed');
+        await landWrites();
+
+        expect(assign).not.toHaveBeenCalled();
+      });
+
+      test('that a guard sends elsewhere calls the load off', async () => {
+        const { router, assign } = openPage({ writesSettled });
+
+        await press(router, '/gone');
+        await press(router, '/to-shown');
+        await landWrites();
+
+        expect(assign).not.toHaveBeenCalled();
+        expect(router.currentRoute.value.path).toBe('/shown');
+      });
+
+      test('to the screen already open (duplicated) calls the load off', async () => {
+        const { router, assign } = openPage({ writesSettled });
+
+        await press(router, '/');
+        await press(router, '/gone');
+        await press(router, '/');
+        await landWrites();
+
+        expect(assign).not.toHaveBeenCalled();
+      });
+
+      test('back, through the history, calls the load off', async () => {
+        const { router, assign } = openPage({ writesSettled });
+
+        // The first navigation takes the place of the history's first entry: two leave one to go back to.
+        await press(router, '/shown');
+        await press(router, '/');
+        await press(router, '/gone');
+        router.back();
+        await new Promise((resolve) => setTimeout(resolve));
+        await landWrites();
+
+        expect(assign).not.toHaveBeenCalled();
+        expect(router.currentRoute.value.path).toBe('/shown');
+      });
+    });
+
+    test('a navigation asked for before, which this one overtook (cancelled), does not call it off', async () => {
       const { router, assign } = openPage({ writesSettled });
-
-      await press(router, '/gone');
-
-      const opening = router.push('/slow');
+      const overtaken = router.push('/slow');
 
       // Past its guards, and reading its screen's file.
       await new Promise((resolve) => setTimeout(resolve));
-      land();
-      await new Promise((resolve) => setTimeout(resolve));
-
-      expect(assign).not.toHaveBeenCalled();
-
-      readSlow();
-      await opening;
-
-      expect(router.currentRoute.value.path).toBe('/slow');
-    });
-
-    test('a screen opened meanwhile calls the load off', async () => {
-      const { router, assign } = openPage({ writesSettled });
-
       await press(router, '/gone');
-      await press(router, '/shown');
-      land();
-      await new Promise((resolve) => setTimeout(resolve));
+      readSlow();
+      await overtaken;
+      await landWrites();
 
-      expect(assign).not.toHaveBeenCalled();
-      expect(router.currentRoute.value.path).toBe('/shown');
+      expect(assign).toHaveBeenCalledExactlyOnceWith('/gone');
     });
+  });
+
+  test('a guard that sends to a screen that cannot be read loads the page again at where it was sent', async () => {
+    const { router, assign } = openPage();
+
+    await press(router, '/to-gone');
+
+    expect(assign).toHaveBeenCalledExactlyOnceWith('/gone');
   });
 });

@@ -65,20 +65,31 @@ export function reloadWhenPageFails(router: Router, reload: PageReload = default
   // What the load that opened this page was for, read once and cleared, so
   // that a load the browser stayed instead of leaves nothing behind.
   let loadedFor = take(reload);
-  // Navigations started so far, and the number each was started as: a load
-  // goes ahead only for the latest one - not for one whose screen failed after
-  // a later one went through, nor while writes are awaited and another starts,
-  // one whose own screen is still being read included.
+  // Every navigation, numbered in the order it was asked for: a load goes
+  // ahead only for the navigation asked for last. Each is numbered once, at
+  // the first hook it reaches.
+  //
+  // - beforeEach: every navigation that gets that far. A screen's file is
+  //   read after it, so every failed read was numbered here. So is a
+  //   navigation a later guard stops, redirects (numbered again under its new
+  //   target) or cancels, a back or forward, and one whose screen is still
+  //   being read.
+  // - afterEach: one that ended before beforeEach - the screen already open
+  //   pressed again (duplicated), or leaving refused by the edit panel's
+  //   guard (aborted).
+  //
+  // A navigation another overtook (cancelled) is not numbered again as it
+  // ends, or it would call off the load the one that overtook it asks for.
   let navigation = 0;
-  const started = new WeakMap<object, number>();
+  const numbered = new WeakMap<object, number>();
 
   router.beforeEach((to) => {
     navigation += 1;
-    started.set(to, navigation);
+    numbered.set(to, navigation);
   });
 
   router.onError(async (error: unknown, to) => {
-    const current = started.get(to);
+    const current = numbered.get(to);
 
     if (!(error instanceof PageLoadError) || current !== navigation || !reload.online()) return;
 
@@ -100,8 +111,9 @@ export function reloadWhenPageFails(router: Router, reload: PageReload = default
     reload.assign(href);
   });
 
-  router.afterEach((_to, _from, failure) => {
+  router.afterEach((to, _from, failure) => {
     if (failure === undefined) loadedFor = null;
+    if (!numbered.has(to)) navigation += 1;
   });
 }
 
