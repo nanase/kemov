@@ -89,7 +89,40 @@ export function errorDetail(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * The writes (anything but a GET) on their way, and what waits for them to
+ * land: for what would cut one off, such as loading the page again (#320).
+ */
+let writesInFlight = 0;
+let whenSettled: (() => void)[] = [];
+
+/** Resolves once no write is on its way: at once when none is. */
+export function writesSettled(): Promise<void> {
+  if (writesInFlight === 0) return Promise.resolve();
+
+  return new Promise((resolve) => whenSettled.push(resolve));
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  if (init?.method === undefined || init.method === 'GET') return request<T>(path, init);
+
+  writesInFlight += 1;
+
+  try {
+    return await request<T>(path, init);
+  } finally {
+    writesInFlight -= 1;
+
+    if (writesInFlight === 0) {
+      const waiting = whenSettled;
+
+      whenSettled = [];
+      for (const resolve of waiting) resolve();
+    }
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
 
   try {

@@ -1,6 +1,7 @@
 import { flushPromises, type VueWrapper } from '@vue/test-utils';
 import type { Router } from 'vue-router';
 
+import { writesSettled } from '@/admin/lib/api';
 import { EDITING_TEXT } from '@/admin/lib/editing';
 import { lazyPage, reloadWhenPageFails } from '@/admin/lib/page-load';
 import type { SubscriberMilestone } from '@/admin/lib/subscriber-milestones';
@@ -10,9 +11,9 @@ import { mountPage } from './mount-page';
 
 /**
  * SubscribersPage.vue left for another screen (#320): after a 公開, and for
- * a screen whose file a deploy has replaced, with changes typed into the edit
- * panel - asked about once, and then thrown away, so that loading the page
- * again does not ask a second time.
+ * a screen whose file a deploy has replaced - with changes typed into the edit
+ * panel, which are kept until the page is really loaded again, and while a
+ * 公開 is on its way, which is left to land first.
  */
 
 /** What the browser throws for a screen's file that is gone: the import is refused. */
@@ -59,8 +60,14 @@ function answerFor(request: string): unknown {
   return {};
 }
 
+/** The request the server holds unanswered until `release`. */
+let held: string;
+let release: () => void;
+
 const fakeFetch = vi.fn<typeof fetch>(async (input, init) => {
   const request = `${init?.method ?? 'GET'} ${String(input).replace(/^\/admin\/api/, '')}`;
+
+  if (request === held) await new Promise<void>((resolve) => (release = resolve));
 
   return new Response(JSON.stringify(answerFor(request)), {
     status: 200,
@@ -74,6 +81,7 @@ const assign = vi.fn<(href: string) => void>();
 
 beforeEach(() => {
   row = milestone('draft', 1);
+  held = '';
   sessionStorage.clear();
   vi.stubGlobal('fetch', fakeFetch);
   vi.stubGlobal('confirm', fakeConfirm);
@@ -98,7 +106,7 @@ describe('SubscribersPage.vue, left for another screen', () => {
       ],
       setUp: (r) => {
         pageRouter = r;
-        reloadWhenPageFails(r, { assign, storage: () => sessionStorage });
+        reloadWhenPageFails(r, { assign, storage: () => sessionStorage, online: () => true, writesSettled });
       },
     });
     await flushPromises();
@@ -124,21 +132,40 @@ describe('SubscribersPage.vue, left for another screen', () => {
     expect(fakeConfirm).not.toHaveBeenCalled();
   });
 
-  test('with unsaved changes, asks first, and loads the page again without asking twice', async () => {
+  test('with unsaved changes, asks first, and keeps them until the page is loaded again', async () => {
     await open();
     await wrapper.get('#m-memo').setValue('打ちかけ');
 
     await pageRouter.push('/gone').catch(() => {});
+    await flushPromises();
 
     expect(fakeConfirm).toHaveBeenCalledExactlyOnceWith(EDITING_TEXT.confirmDiscard);
     expect(assign).toHaveBeenCalledExactlyOnceWith('/gone');
-
-    // What was agreed to is thrown away: closing the tab for the load does not ask again.
+    // The browser asks again as the page is left, and what was typed stays if it is told to stay.
     const unload = new Event('beforeunload', { cancelable: true });
 
     window.dispatchEvent(unload);
 
-    expect(unload.defaultPrevented).toBe(false);
+    expect(unload.defaultPrevented).toBe(true);
+    expect(wrapper.get<HTMLTextAreaElement>('#m-memo').element.value).toBe('打ちかけ');
+  });
+
+  test('while a 公開 is on its way, loads the page again only once it is answered', async () => {
+    await open();
+    held = 'POST /subscribers/milestones/1/publish';
+
+    const publish = wrapper.findAll('.inspector-foot button').find((b) => b.text() === '公開');
+
+    await publish!.trigger('click');
+    await pageRouter.push('/gone').catch(() => {});
+    await flushPromises();
+
+    expect(assign).not.toHaveBeenCalled();
+
+    release();
+    await flushPromises();
+
+    expect(assign).toHaveBeenCalledExactlyOnceWith('/gone');
   });
 
   test('with unsaved changes the answer is no to, stays and keeps them', async () => {

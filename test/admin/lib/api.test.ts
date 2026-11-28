@@ -1,4 +1,4 @@
-import { AdminApiError, errorDetail } from '@/admin/lib/api';
+import { AdminApiError, errorDetail, getJson, postJson, putJson, writesSettled } from '@/admin/lib/api';
 
 describe('AdminApiError', () => {
   // #291: `call` passes its own English description when fetch itself fails.
@@ -83,5 +83,57 @@ describe('errorDetail', () => {
     );
     expect(errorDetail(new Error('boom'))).toEqual('boom');
     expect(errorDetail('plain')).toEqual('plain');
+  });
+});
+
+describe('writesSettled', () => {
+  /** Each request the server holds, answered when its `answer` is called. */
+  let answers: Map<string, (response: Response) => void>;
+
+  beforeEach(() => {
+    answers = new Map();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(
+        (input, init) => new Promise((resolve) => answers.set(`${init?.method ?? 'GET'} ${String(input)}`, resolve)),
+      ),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function answer(request: string, status = 200): void {
+    answers.get(request)!(new Response('{}', { status }));
+  }
+
+  /** Whether `promise` has settled, after the requests' own answers have been read. */
+  async function settled(promise: Promise<unknown>): Promise<boolean> {
+    let done = false;
+
+    void promise.then(() => (done = true));
+    await new Promise((resolve) => setTimeout(resolve));
+
+    return done;
+  }
+
+  test('resolves at once with no write on its way, a read included', async () => {
+    void getJson('/members');
+
+    expect(await settled(writesSettled())).toBe(true);
+  });
+
+  test('waits for every write on its way, refused or not', async () => {
+    void postJson('/a', {}).catch(() => {});
+    void putJson('/b', {});
+
+    const waiting = writesSettled();
+
+    answer('POST /admin/api/a', 409);
+    expect(await settled(waiting)).toBe(false);
+
+    answer('PUT /admin/api/b');
+    expect(await settled(waiting)).toBe(true);
   });
 });

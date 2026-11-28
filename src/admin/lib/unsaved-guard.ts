@@ -40,17 +40,7 @@ export function useUnsavedGuard(isDirty: () => boolean, discard: () => void): vo
     // is still the current one clears it.
     if (current === guard) current = null;
   });
-  // Agreeing throws the changes away here, as confirmDiscard does, so that
-  // nothing is left for the tab-close warning to ask about a second time if
-  // leaving ends in loading the page again (#320).
-  onBeforeRouteLeave(() => {
-    if (!isDirty()) return true;
-    if (!window.confirm(EDITING_TEXT.confirmDiscard)) return false;
-
-    discard();
-
-    return true;
-  });
+  onBeforeRouteLeave(() => !isDirty() || window.confirm(EDITING_TEXT.confirmDiscard));
 }
 
 /**

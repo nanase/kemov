@@ -1,5 +1,7 @@
 import type { RouteComponent, Router } from 'vue-router';
 
+import { writesSettled } from './api';
+
 /**
  * What happens when a screen's own file cannot be read (#320).
  *
@@ -31,7 +33,7 @@ export function lazyPage(load: () => Promise<RouteComponent | { default: RouteCo
     });
 }
 
-/** The URL the page was last loaded again for, kept for the tab only. */
+/** The URL the page is being loaded again for, kept for the tab only, until the page it loads reads it. */
 const RELOADED_KEY = 'kemov-admin-page-reload';
 
 export interface PageReload {
@@ -39,29 +41,48 @@ export interface PageReload {
   assign: (href: string) => void;
   /** Where the URL is kept. A function, since reading `window.sessionStorage` itself can throw. */
   storage: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+  /** False when the browser knows it is offline: a failed read is then not a deploy, and loading the page would only show the browser's error page. */
+  online: () => boolean;
+  /** Resolves once no write is on its way (lib/api.ts's `writesSettled`). */
+  writesSettled: () => Promise<void>;
 }
 
 /**
  * Loads the page again at the URL of a navigation whose screen could not be
- * read, once per URL. A navigation that goes through forgets the URL, so a
- * later deploy is answered the same way.
+ * read - once per URL: the page it loads does not load itself again for the
+ * same URL. A navigation that goes through forgets it, so a later deploy is
+ * answered the same way. A load the browser was told to stay instead of is
+ * not counted, so pressing the screen again tries again.
+ *
+ * A write on its way is left to land first, so that a 保存 or a 公開 is not
+ * cut off; a navigation that goes through meanwhile calls the load off.
  *
  * Storage can be refused (a private window, blocked site data). The page is
  * then not loaded again at all: with nowhere to remember the URL, a file that
  * is really missing would load it again without end.
  */
 export function reloadWhenPageFails(router: Router, reload: PageReload = defaultReload()): void {
-  router.onError((error: unknown, to) => {
-    if (!(error instanceof PageLoadError)) return;
+  // What the load that opened this page was for, read once and cleared, so
+  // that a load the browser stayed instead of leaves nothing behind.
+  let loadedFor = take(reload);
+  // The last navigation: a load waiting for writes goes ahead only if no other came after it.
+  let navigation = 0;
+
+  router.onError(async (error: unknown, to) => {
+    const current = ++navigation;
+
+    if (!(error instanceof PageLoadError) || !reload.online()) return;
 
     const href = router.resolve(to).href;
 
+    if (loadedFor === href) return;
+
+    await reload.writesSettled();
+
+    if (current !== navigation) return;
+
     try {
-      const storage = reload.storage();
-
-      if (storage.getItem(RELOADED_KEY) === href) return;
-
-      storage.setItem(RELOADED_KEY, href);
+      reload.storage().setItem(RELOADED_KEY, href);
     } catch {
       return;
     }
@@ -72,14 +93,29 @@ export function reloadWhenPageFails(router: Router, reload: PageReload = default
   router.afterEach((_to, _from, failure) => {
     if (failure !== undefined) return;
 
-    try {
-      reload.storage().removeItem(RELOADED_KEY);
-    } catch {
-      // Nothing was kept there either.
-    }
+    navigation += 1;
+    loadedFor = null;
   });
 }
 
+function take(reload: PageReload): string | null {
+  try {
+    const storage = reload.storage();
+    const href = storage.getItem(RELOADED_KEY);
+
+    storage.removeItem(RELOADED_KEY);
+
+    return href;
+  } catch {
+    return null;
+  }
+}
+
 function defaultReload(): PageReload {
-  return { assign: (href) => window.location.assign(href), storage: () => window.sessionStorage };
+  return {
+    assign: (href) => window.location.assign(href),
+    storage: () => window.sessionStorage,
+    online: () => window.navigator.onLine,
+    writesSettled,
+  };
 }
