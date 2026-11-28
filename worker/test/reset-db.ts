@@ -30,6 +30,7 @@ export async function clearEverything(): Promise<void> {
     'genet_tune_score',
     'genet_tune_attribute_person',
     'genet_tune_attribute',
+    'genet_stream_deleted_version',
     'genet_stream',
     'genet_tune',
     'genet_person',

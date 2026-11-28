@@ -74,6 +74,13 @@ const listSaving = ref(false);
  * asked for; the buttons that would are disabled and their handlers return.
  */
 const busy = computed(() => listSaving.value || saving.value);
+
+/**
+ * `busy`, or the list being read: a read replaces the rows, so choosing a row,
+ * opening 「新しいメンバー」 and the toolbar's 保存 and 元に戻す wait for it too.
+ * Moving a row does not: a read keeps the moved order (`reconcileOrder`).
+ */
+const locked = computed(() => loading.value || busy.value);
 const confirmingRemove = ref(false);
 const errorMessage = ref<string | null>(null);
 const errorField = ref<MemberFieldKey | null>(null);
@@ -252,15 +259,15 @@ async function load(): Promise<void> {
   }
 }
 
-/** Reads the list again for 再読み込み. Returns while a read or `busy` is under way, as the button is disabled then. */
+/** Reads the list again for 再読み込み. Returns while `locked`, as the button is disabled then. */
 function reload(): void {
-  if (loading.value || busy.value) return;
+  if (locked.value) return;
 
   if (confirmDiscard()) void load();
 }
 
 function selectRow(channelId: string): void {
-  if (busy.value) return;
+  if (locked.value) return;
 
   // A click on the row the banner is about shows the error there, as the
   // banner's own button does: the banner has said all it had to. Only a click
@@ -291,7 +298,7 @@ function back(): void {
 }
 
 function addMember(): void {
-  if (busy.value) return;
+  if (locked.value) return;
 
   // A form already open is replaced by a blank one, and a member's typed changes go with it.
   if (!confirmDiscard()) return;
@@ -345,12 +352,15 @@ function removeAdded(): void {
   detail.value = false;
 }
 
+/** Returns while `busy`: the list stays in the order it had when the request was sent until it is answered. */
 function move(channelId: string, delta: -1 | 1): void {
+  if (busy.value) return;
+
   draft.order = moveId(orderedIds.value, channelId, delta);
 }
 
 function discard(): void {
-  if (busy.value) return;
+  if (locked.value) return;
 
   clearDraft();
   listError.value = null;
@@ -391,7 +401,7 @@ async function showAddedMemberError(channelId: string, message: string, refusedD
 function openErrorRow(): void {
   const error = rowError.value;
 
-  if (error === null || busy.value || !confirmDiscard()) return;
+  if (error === null || locked.value || !confirmDiscard()) return;
 
   rowError.value = null;
 
@@ -404,7 +414,7 @@ function openErrorRow(): void {
 }
 
 async function saveList(): Promise<void> {
-  if (busy.value) return;
+  if (locked.value) return;
 
   listSaving.value = true;
   listError.value = null;
@@ -420,7 +430,8 @@ async function saveList(): Promise<void> {
     clearDraft();
     await load();
 
-    showToast('保存しました');
+    // Saved either way; a read that failed leaves the list as it was read before.
+    showToast(loadError.value === null ? '保存しました' : MEMBER_TEXT.savedReadFailed);
   } catch (error) {
     const channelId =
       error instanceof AdminApiError && error.status === 400
@@ -449,7 +460,7 @@ async function saveList(): Promise<void> {
 }
 
 async function save(): Promise<void> {
-  if (selectedId.value === null || fields.value === null) return;
+  if (locked.value || selectedId.value === null || fields.value === null) return;
 
   saving.value = true;
   errorMessage.value = null;
@@ -461,7 +472,7 @@ async function save(): Promise<void> {
     await putJson(`/members/${encodeURIComponent(selectedId.value)}`, fields.value);
     forgetPublicData();
     await load();
-    showToast('保存しました');
+    showToast(loadError.value === null ? '保存しました' : MEMBER_TEXT.savedReadFailed);
   } catch (error) {
     if (error instanceof AdminApiError) {
       errorMessage.value = error.message;
@@ -475,7 +486,7 @@ async function save(): Promise<void> {
 }
 
 async function removeSaved(): Promise<void> {
-  if (selectedId.value === null) return;
+  if (locked.value || selectedId.value === null) return;
 
   saving.value = true;
   errorMessage.value = null;
@@ -486,7 +497,7 @@ async function removeSaved(): Promise<void> {
     selectedId.value = null;
     detail.value = false;
     await load();
-    showToast(MEMBER_TEXT.removed);
+    showToast(loadError.value === null ? MEMBER_TEXT.removed : MEMBER_TEXT.removedReadFailed);
   } catch (error) {
     confirmingRemove.value = false;
 
@@ -564,14 +575,14 @@ const MemberPreview = defineAsyncComponent(() => import('../components/previews/
         <span class="grow"></span>
         <span class="sub num">{{ rows.length }} 人</span>
         <!-- Always there, unsaved changes or not: a 409 from 保存 says to reload, and the draft is kept across it. -->
-        <button class="btn quiet" type="button" :disabled="loading || busy" @click="reload">再読み込み</button>
+        <button class="btn quiet" type="button" :disabled="locked" @click="reload">再読み込み</button>
         <template v-if="dirty">
-          <button class="btn quiet" type="button" :disabled="busy" @click="discard">
+          <button class="btn quiet" type="button" :disabled="locked" @click="discard">
             {{ MEMBER_TEXT.discard }}
           </button>
-          <button class="btn primary" type="button" :disabled="busy" @click="saveList">保存</button>
+          <button class="btn primary" type="button" :disabled="locked" @click="saveList">保存</button>
         </template>
-        <button class="btn" type="button" :disabled="busy" @click="addMember">＋ メンバーを追加</button>
+        <button class="btn" type="button" :disabled="locked" @click="addMember">＋ メンバーを追加</button>
       </div>
       <div class="scroller">
         <div v-if="loadError" class="empty-note">
@@ -587,7 +598,7 @@ const MemberPreview = defineAsyncComponent(() => import('../components/previews/
           <div class="hint">{{ MEMBER_TEXT.rowErrorLead(shownRowError.name, shownRowError.channelId) }}</div>
           <div class="hint">{{ shownRowError.message }}</div>
           <div class="stack">
-            <button class="btn" type="button" :disabled="busy" @click="openErrorRow">
+            <button class="btn" type="button" :disabled="locked" @click="openErrorRow">
               {{ MEMBER_TEXT.openErrorRow }}
             </button>
           </div>
@@ -621,7 +632,7 @@ const MemberPreview = defineAsyncComponent(() => import('../components/previews/
                   type="button"
                   :aria-label="MEMBER_TEXT.moveUp(m.name)"
                   :title="MEMBER_TEXT.moveUp(m.name)"
-                  :disabled="listSaving || index === 0"
+                  :disabled="busy || index === 0"
                   @click="move(m.channelId, -1)"
                 >
                   ↑
@@ -631,7 +642,7 @@ const MemberPreview = defineAsyncComponent(() => import('../components/previews/
                   type="button"
                   :aria-label="MEMBER_TEXT.moveDown(m.name)"
                   :title="MEMBER_TEXT.moveDown(m.name)"
-                  :disabled="listSaving || index === rows.length - 1"
+                  :disabled="busy || index === rows.length - 1"
                   @click="move(m.channelId, 1)"
                 >
                   ↓
@@ -656,7 +667,7 @@ const MemberPreview = defineAsyncComponent(() => import('../components/previews/
     </div>
 
     <!-- inert while a request is in flight: the list's 保存 already carries the draft as it was, and what is typed meanwhile would be cleared with it; a row's 保存, a 削除 or a read of the list is answered with saved values, which would meet a field typed in just then. -->
-    <div v-if="activeFields" class="inspector" :inert="loading || busy || undefined">
+    <div v-if="activeFields" class="inspector" :inert="locked || undefined">
       <SplitHandle />
       <div class="inspector-head">
         <div>

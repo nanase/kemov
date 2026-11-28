@@ -363,6 +363,11 @@ export const BACKED_UP_TABLES: readonly TableShape[] = [
     conflict: ['video_id'],
   },
   {
+    name: 'genet_stream_deleted_version',
+    columns: ['video_id', 'edit_version'],
+    conflict: ['video_id'],
+  },
+  {
     name: 'genet_performance',
     columns: ['video_id', 'position', 'tune_id', 'description'],
     conflict: ['video_id', 'position'],

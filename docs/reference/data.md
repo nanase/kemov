@@ -167,7 +167,12 @@ erDiagram
     INTEGER tune_id PK, FK
     INTEGER position PK
   }
+  genet_stream_deleted_version {
+    TEXT video_id PK "消した配信の動画 ID"
+  }
 ```
+
+`genet_stream_deleted_version` は、管理サイトで消した配信の最後の `edit_version` を、動画 ID ごとに持ちます（#317）。同じ動画 ID で作り直した配信は、その次の値から数えます。指す配信はもう消えているので、`genet_stream` への外部キーは持ちません。
 
 ### 版の履歴
 
@@ -405,7 +410,7 @@ YouTube API のデータを持つ `video/`・`channel/`・`channel_snapshot/` �
 | `channel/`          | 27 日    | YouTube API から取った `custom_url` と `thumbnail_url` を含む。[`channel/`](#channel) を参照                  |
 | 次の一覧            | 365 日   | 次を参照                                                                                                      |
 
-365 日の規則を置く prefix は、`channel_snapshot_exclusion/`・`video_override/`・`footprints_event/`・`footprints_event_member/`・`footprints_event_source/`・`subscriber_milestone/`・`subscriber_milestone_source/`・`source_whitelist/`・`genet_person/`・`genet_tune/`・`genet_tune_attribute/`・`genet_tune_attribute_person/`・`genet_tune_video/`・`genet_tune_score/`・`genet_stream/`・`genet_performance/`・`genet_scene/`・`revision/`・`publication/` です。
+365 日の規則を置く prefix は、`channel_snapshot_exclusion/`・`video_override/`・`footprints_event/`・`footprints_event_member/`・`footprints_event_source/`・`subscriber_milestone/`・`subscriber_milestone_source/`・`source_whitelist/`・`genet_person/`・`genet_tune/`・`genet_tune_attribute/`・`genet_tune_attribute_person/`・`genet_tune_video/`・`genet_tune_score/`・`genet_stream/`・`genet_stream_deleted_version/`・`genet_performance/`・`genet_scene/`・`revision/`・`publication/` です。
 
 ### 27 日の根拠
 

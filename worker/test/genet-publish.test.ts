@@ -2121,3 +2121,174 @@ describe('a delete of a tune another screen saved (#309)', () => {
     expect(await storedTuneTitle(tuneId)).toEqual('曲名');
   });
 });
+
+describe('a screen that read a stream since deleted and created again under the same video ID (#317)', () => {
+  const LATER = new Date('2026-09-19T00:00:00Z');
+
+  async function versionOf(videoId: string): Promise<number> {
+    return ((await fieldsOf(videoId)) as { version: number }).version;
+  }
+
+  /** Another screen's delete of `videoId` at the version it is at now, and its create of a draft under the same ID. */
+  async function deleteAndCreateAgain(videoId: string, overrides: Record<string, unknown> = {}): Promise<void> {
+    expect((await deleteStream(env, videoId, { version: await versionOf(videoId) })).status).toEqual(200);
+    expect(
+      (await createStream(env, validStreamBody({ videoId, title: '作り直した下書き', ...overrides }))).status,
+    ).toEqual(201);
+  }
+
+  test('starts the stream created again past every version the deleted one was at', async () => {
+    const { videoId } = await createPerformableStream();
+
+    await saveStream(env, videoId, await fieldsOf(videoId, { title: '一度目' }), NOW);
+    await deleteAndCreateAgain(videoId);
+
+    expect(await versionOf(videoId)).toEqual(2);
+
+    await deleteAndCreateAgain(videoId);
+
+    expect(await versionOf(videoId)).toEqual(3);
+  });
+
+  test('a draft save answers 409 and writes nothing over the stream created again', async () => {
+    const { videoId } = await createPerformableStream();
+    const read = await fieldsOf(videoId);
+
+    await deleteAndCreateAgain(videoId);
+
+    const version = await versionOf(videoId);
+    const response = await saveStream(env, videoId, { ...read, title: '古い画面の保存' }, LATER);
+
+    expect(response.status).toEqual(409);
+    expect(await response.json()).toMatchObject({
+      error: '別の画面で変更されたため保存できませんでした',
+      changedElsewhere: true,
+    });
+    expect(await streamTitle(videoId)).toEqual('作り直した下書き');
+    expect(await childCount(videoId)).toEqual({ performances: 0, scenes: 0 });
+    expect(await versionOf(videoId)).toEqual(version);
+  });
+
+  test('a draft save whose batch runs after the delete and the create answers 409 and writes nothing', async () => {
+    const { videoId } = await createPerformableStream();
+    const read = await fieldsOf(videoId);
+    const recreatedFirst = beforeNextBatch(env, () => deleteAndCreateAgain(videoId));
+
+    const response = await saveStream(recreatedFirst, videoId, { ...read, title: '古い画面の保存' }, LATER);
+
+    expect(response.status).toEqual(409);
+    expect(await streamTitle(videoId)).toEqual('作り直した下書き');
+    expect(await childCount(videoId)).toEqual({ performances: 0, scenes: 0 });
+  });
+
+  test('a publish answers 409 and publishes nothing', async () => {
+    const { videoId } = await createPerformableStream();
+    const read = await fieldsOf(videoId);
+
+    await deleteAndCreateAgain(videoId);
+
+    const response = await publishStream(env, videoId, { ...read, title: '古い画面の公開' }, LATER);
+
+    expect(response.status).toEqual(409);
+    expect(await streamTitle(videoId)).toEqual('作り直した下書き');
+    expect(await streamStatus(videoId)).toEqual('draft');
+    expect(await readPublished()).toBeNull();
+    expect(await revisionRows('genet_stream')).toEqual([]);
+  });
+
+  test('a publish whose batch runs after the delete and the create answers 409, logs nothing and leaves the JSON without it', async () => {
+    const { videoId } = await createPerformableStream();
+    const read = await fieldsOf(videoId);
+    const recreatedFirst = beforeNextBatch(env, () => deleteAndCreateAgain(videoId));
+
+    const response = await publishStream(recreatedFirst, videoId, { ...read, title: '古い画面の公開' }, LATER);
+
+    expect(response.status).toEqual(409);
+    expect(await streamTitle(videoId)).toEqual('作り直した下書き');
+    expect(await streamStatus(videoId)).toEqual('draft');
+    expect(await revisionRows('genet_stream')).toEqual([]);
+    expect((await readPublished())?.streams ?? []).toEqual([]);
+  });
+
+  test('a delete answers 409 and leaves the stream created again', async () => {
+    const { videoId } = await createPerformableStream();
+    const read = await fieldsOf(videoId);
+
+    await deleteAndCreateAgain(videoId);
+
+    const response = await deleteStream(env, videoId, { version: read.version });
+
+    expect(response.status).toEqual(409);
+    expect(await response.json()).toMatchObject({
+      error: '別の画面で変更されたため削除できませんでした',
+      changedElsewhere: true,
+    });
+    expect(await streamTitle(videoId)).toEqual('作り直した下書き');
+  });
+
+  test('a delete whose batch runs after the delete and the create answers 409 and leaves the stream created again', async () => {
+    const { videoId } = await createPerformableStream();
+    const read = await fieldsOf(videoId);
+    const recreatedFirst = beforeNextBatch(env, () => deleteAndCreateAgain(videoId));
+
+    const response = await deleteStream(recreatedFirst, videoId, { version: read.version });
+
+    expect(response.status).toEqual(409);
+    expect(await response.json()).toMatchObject({ error: '別の画面で変更されたため削除できませんでした' });
+    expect(await streamTitle(videoId)).toEqual('作り直した下書き');
+  });
+
+  describe('read while published, when the one created again is published too', () => {
+    /** The stream as a screen read it while published; by return it is withdrawn, deleted, created again and published. */
+    async function readThenRecreatePublished(): Promise<{ videoId: string; read: Record<string, unknown> }> {
+      const { videoId, tuneId } = await createPerformableStream();
+
+      expect((await publish(videoId)).status).toEqual(200);
+
+      const read = await fieldsOf(videoId);
+
+      expect((await withdraw(videoId)).status).toEqual(200);
+      await deleteAndCreateAgain(videoId, {
+        performances: [{ tuneId, description: null, scenes: [{ style: 'sing', videoId, startSeconds: 0 }] }],
+      });
+      expect((await publish(videoId)).status).toEqual(200);
+
+      return { videoId, read };
+    }
+
+    test('a withdraw answers 409 and leaves the stream in the JSON', async () => {
+      const { videoId, read } = await readThenRecreatePublished();
+      const revisions = await revisionRows('genet_stream');
+
+      const response = await withdrawStream(env, videoId, read, LATER);
+
+      expect(response.status).toEqual(409);
+      expect(await streamStatus(videoId)).toEqual('published');
+      expect((await readPublished())!.streams.map((s) => s.title)).toEqual(['作り直した下書き']);
+      expect(await revisionRows('genet_stream')).toEqual(revisions);
+    });
+
+    test('a save answers 409 and leaves the stream and the JSON as published', async () => {
+      const { videoId, read } = await readThenRecreatePublished();
+      const revisions = await revisionRows('genet_stream');
+
+      const response = await saveStream(env, videoId, { ...read, title: '古い画面の保存' }, LATER);
+
+      expect(response.status).toEqual(409);
+      expect(await streamTitle(videoId)).toEqual('作り直した下書き');
+      expect((await readPublished())!.streams.map((s) => s.title)).toEqual(['作り直した下書き']);
+      expect(await revisionRows('genet_stream')).toEqual(revisions);
+    });
+  });
+
+  test('a save sent with the version read after the create goes through', async () => {
+    const { videoId } = await createPerformableStream();
+
+    await deleteAndCreateAgain(videoId);
+
+    expect(
+      (await saveStream(env, videoId, await fieldsOf(videoId, { title: '読み直した保存' }), LATER)).status,
+    ).toEqual(200);
+    expect(await streamTitle(videoId)).toEqual('読み直した保存');
+  });
+});

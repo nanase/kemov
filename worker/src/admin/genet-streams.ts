@@ -564,6 +564,11 @@ function childStatements(
  * POST /admin/api/genet/streams. Always creates in `draft`. 409 when
  * `videoId` is already taken.
  *
+ * A stream deleted under the same `videoId` before is created at one past
+ * the version it was deleted at (#317, migration 0019), not at 0: a screen
+ * that read the deleted row holds a version no higher than that, and its
+ * writes would otherwise land on this one.
+ *
  * `videoId` comes from the body rather than the URL - unlike every PUT/DELETE
  * in this admin API, a POST that creates a `genet_stream` has no id in its
  * path to read one from, because the id is the caller's own choice (the
@@ -595,8 +600,10 @@ export async function createStream(env: Env, body: Record<string, unknown>): Pro
     await env.DB.batch([
       env.DB.prepare(
         `INSERT INTO genet_stream
-           (video_id, platform, url, video_type, title, short_title, published_at, categories, keywords, status, memo, created_via)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'draft', ?10, 'admin')`,
+           (video_id, platform, url, video_type, title, short_title, published_at, categories, keywords, status, memo, created_via,
+            edit_version)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'draft', ?10, 'admin',
+                 COALESCE((SELECT edit_version + 1 FROM genet_stream_deleted_version WHERE video_id = ?1), 0))`,
       ).bind(
         videoId,
         fields.platform,
@@ -857,7 +864,10 @@ export async function deleteStream(env: Env, videoId: string, body: Record<strin
   // status itself rather than trusting `existing`, the same way a revision
   // INSERT is gated on the row EXISTS finds at batch time. One that deleted
   // nothing found the stream published, saved since the version the screen
-  // read (#309), or already gone.
+  // read (#309), or already gone. The version it is deleted at is kept for
+  // createStream (#317), from the same row the last statement deletes, and
+  // never lowers the one kept before: a row created with SQL alone starts
+  // at 0 whatever was kept.
   const results = await env.DB.batch([
     env.DB.prepare(
       `DELETE FROM genet_scene
@@ -869,13 +879,18 @@ export async function deleteStream(env: Env, videoId: string, body: Record<strin
         WHERE video_id = ?1
           AND EXISTS (SELECT 1 FROM genet_stream WHERE video_id = ?1 AND status <> 'published' AND edit_version = ?2)`,
     ).bind(videoId, held.whileVersion),
+    env.DB.prepare(
+      `INSERT INTO genet_stream_deleted_version (video_id, edit_version)
+       SELECT video_id, edit_version FROM genet_stream WHERE video_id = ?1 AND status <> 'published' AND edit_version = ?2
+           ON CONFLICT (video_id) DO UPDATE SET edit_version = MAX(genet_stream_deleted_version.edit_version, excluded.edit_version)`,
+    ).bind(videoId, held.whileVersion),
     env.DB.prepare(`DELETE FROM genet_stream WHERE video_id = ?1 AND status <> 'published' AND edit_version = ?2`).bind(
       videoId,
       held.whileVersion,
     ),
   ]);
 
-  if (results[2]!.meta.changes === 0) {
+  if (results[results.length - 1]!.meta.changes === 0) {
     const now = await readStream(env, videoId);
 
     if (now === null) return noStreamResponse(videoId);

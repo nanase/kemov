@@ -26,6 +26,15 @@ function validBody(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** The version `deleteStream` kept for `videoId` (#317), or null for none. */
+async function deletedVersionOf(videoId: string): Promise<number | null> {
+  const row = await env.DB.prepare('SELECT edit_version FROM genet_stream_deleted_version WHERE video_id = ?1')
+    .bind(videoId)
+    .first<{ edit_version: number }>();
+
+  return row?.edit_version ?? null;
+}
+
 async function createValidStream(overrides: Record<string, unknown> = {}): Promise<string> {
   const response = await createStream(env, validBody(overrides));
   const body = (await response.json()) as { stream: { videoId: string } };
@@ -315,6 +324,36 @@ describe('deleteStream', () => {
     expect(await env.DB.prepare('SELECT 1 FROM genet_scene WHERE video_id = ?1').bind(videoId).first()).toBeNull();
   });
 
+  // #317: createStream counts on from what this keeps.
+  test('keeps the version it deleted the stream at, the latest one for a video ID deleted again', async () => {
+    const videoId = await createValidStream();
+
+    await env.DB.prepare('UPDATE genet_stream SET edit_version = 4 WHERE video_id = ?1').bind(videoId).run();
+
+    expect((await deleteStream(env, videoId)).status).toEqual(200);
+    expect(await deletedVersionOf(videoId)).toEqual(4);
+
+    await createValidStream();
+
+    expect((await deleteStream(env, videoId)).status).toEqual(200);
+    expect(await deletedVersionOf(videoId)).toEqual(5);
+  });
+
+  test('does not lower the version kept before, for a stream created again with SQL alone', async () => {
+    const videoId = await createValidStream();
+
+    await env.DB.prepare('UPDATE genet_stream SET edit_version = 5 WHERE video_id = ?1').bind(videoId).run();
+    await deleteStream(env, videoId);
+    await env.DB.prepare(
+      `INSERT INTO genet_stream (video_id, video_type, title, published_at) VALUES (?1, 'live', 't', '2026-01-01T00:00:00Z')`,
+    )
+      .bind(videoId)
+      .run();
+
+    expect((await deleteStream(env, videoId)).status).toEqual(200);
+    expect(await deletedVersionOf(videoId)).toEqual(5);
+  });
+
   // The readStream check and this function's own batch are two round trips,
   // so a concurrent publishStream can land in between - rigs
   // env.DB.prepare to publish the stream right after that read resolves,
@@ -373,6 +412,7 @@ describe('deleteStream', () => {
       await env.DB.prepare('SELECT 1 FROM genet_performance WHERE video_id = ?1').bind(videoId).first(),
     ).not.toBeNull();
     expect(await env.DB.prepare('SELECT 1 FROM genet_scene WHERE video_id = ?1').bind(videoId).first()).not.toBeNull();
+    expect(await deletedVersionOf(videoId)).toBeNull();
   });
 
   test('refuses with 409 when the stream is published', async () => {
@@ -385,6 +425,7 @@ describe('deleteStream', () => {
     expect(response.status).toEqual(409);
 
     expect(await env.DB.prepare('SELECT 1 FROM genet_stream WHERE video_id = ?1').bind(videoId).first()).not.toBeNull();
+    expect(await deletedVersionOf(videoId)).toBeNull();
   });
 });
 
