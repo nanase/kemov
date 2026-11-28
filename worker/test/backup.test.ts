@@ -108,7 +108,7 @@ async function insertSnapshot(channelId: string, fetchedAt: string): Promise<voi
 }
 
 /**
- * One row of every table #144 and #225 added to `BACKED_UP_TABLES`, wired together so
+ * One row of every table #144, #225 and #317 added to `BACKED_UP_TABLES`, wired together so
  * every foreign key among them is satisfied. Depends on `seed`'s `channel`
  * ('UCaaa') and `video` ('vid1') rows.
  *
@@ -193,6 +193,7 @@ async function seedAdminTables(): Promise<void> {
   )
     .bind('gvid1')
     .run();
+  await env.DB.prepare("INSERT INTO genet_stream_deleted_version (video_id, edit_version) VALUES ('gvid2', 3)").run();
 
   let revisionId = 0;
 
@@ -260,6 +261,7 @@ describe('runBackup', () => {
       backupKey('genet_person', '2026-09-08'),
       backupKey('genet_scene', '2026-09-08'),
       backupKey('genet_stream', '2026-09-08'),
+      backupKey('genet_stream_deleted_version', '2026-09-08'),
       backupKey('genet_tune', '2026-09-08'),
       backupKey('genet_tune_attribute', '2026-09-08'),
       backupKey('genet_tune_attribute_person', '2026-09-08'),
@@ -318,6 +320,55 @@ describe('runBackup', () => {
     for (const table of BACKED_UP_TABLES) {
       expect(await rowsOf(table.name, table.conflict.join(', '))).toEqual(before.get(table.name));
     }
+  });
+
+  // Why a restore applies the newest file alone for a table written whole
+  // each night (#317): every statement is ON CONFLICT DO NOTHING, so an older
+  // file applied first keeps its rows over the newer ones.
+  describe('restoring a table written whole each night, from two nights', () => {
+    async function twoNights(): Promise<{ older: string; newer: string }> {
+      await env.DB.prepare(
+        "INSERT INTO genet_stream_deleted_version (video_id, edit_version) VALUES ('gvid2', 3)",
+      ).run();
+      await runBackup(env, new Date('2026-09-07T00:20:00Z'));
+      await env.DB.prepare("UPDATE genet_stream_deleted_version SET edit_version = 6 WHERE video_id = 'gvid2'").run();
+      await runBackup(env, new Date('2026-09-08T00:20:00Z'));
+
+      const [older, newer] = await Promise.all(
+        ['2026-09-07', '2026-09-08'].map(
+          async (day) => await (await env.BACKUP.get(backupKey('genet_stream_deleted_version', day)))!.text(),
+        ),
+      );
+
+      await clearEverything();
+
+      return { older: older!, newer: newer! };
+    }
+
+    async function keptVersion(): Promise<number | undefined> {
+      const row = await env.DB.prepare(
+        "SELECT edit_version FROM genet_stream_deleted_version WHERE video_id = 'gvid2'",
+      ).first<{ edit_version: number }>();
+
+      return row?.edit_version;
+    }
+
+    test('gives back the newer version when the newest file alone is applied', async () => {
+      const { newer } = await twoNights();
+
+      await applyFile(newer);
+
+      expect(await keptVersion()).toEqual(6);
+    });
+
+    test('keeps the older version when the older file is applied first', async () => {
+      const { older, newer } = await twoNights();
+
+      await applyFile(older);
+      await applyFile(newer);
+
+      expect(await keptVersion()).toEqual(3);
+    });
   });
 
   // A restore is not a calm operation, and whoever runs it should not have to
