@@ -110,7 +110,7 @@ describe('leaving for another screen', () => {
     expect(discard).not.toHaveBeenCalled();
   });
 
-  // So that loading the page again for a screen a deploy replaced (lib/page-load.ts) does not ask a second time.
+  // So that loading the page again for a screen a deploy replaced does not ask a second time (#320).
   test('agreeing throws the changes away before the screen goes', () => {
     const discard = vi.fn();
 

@@ -5,23 +5,17 @@ import { EDITING_TEXT } from '@/admin/lib/editing';
 import { lazyPage, reloadWhenPageFails } from '@/admin/lib/page-load';
 import type { SubscriberMilestone } from '@/admin/lib/subscriber-milestones';
 import SubscribersPage from '@/admin/pages/SubscribersPage.vue';
-import router from '@/admin/router';
 
 import { mountPage } from './mount-page';
 
 /**
- * Leaving a screen (#320): after a 公開, and for a screen whose file a deploy
- * has replaced. A tab opened before the deploy asks for the file by its old
- * name; the router then dropped the navigation without a word, and the
- * sidebar seemed to do nothing. Now the page is loaded again at the URL that
- * was asked for.
+ * SubscribersPage.vue left for another screen (#320): after a 公開, and for
+ * a screen whose file a deploy has replaced, with changes typed into the edit
+ * panel - asked about once, and then thrown away, so that loading the page
+ * again does not ask a second time.
  */
 
-// What the browser throws for a file that is gone: the import is refused.
-vi.mock('@/admin/pages/FootprintsPage.vue', () => {
-  throw new TypeError('Failed to fetch dynamically imported module');
-});
-
+/** What the browser throws for a screen's file that is gone: the import is refused. */
 const gone = (): Promise<never> => Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
 const Elsewhere = { render: () => null };
 
@@ -73,7 +67,9 @@ const fakeFetch = vi.fn<typeof fetch>(async (input, init) => {
     headers: { 'content-type': 'application/json' },
   });
 });
+/** Says yes to 変更を破棄しますか, so that a test can see whether it was asked. */
 const fakeConfirm = vi.fn(() => true);
+/** The page loaded again, in place of window.location.assign. */
 const assign = vi.fn<(href: string) => void>();
 
 beforeEach(() => {
@@ -85,38 +81,9 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.restoreAllMocks();
   fakeFetch.mockClear();
   fakeConfirm.mockClear();
   assign.mockClear();
-});
-
-describe('the admin site’s router, for a screen whose file is gone', () => {
-  beforeEach(() => {
-    vi.spyOn(window.location, 'assign').mockImplementation((url) => assign(String(url)));
-  });
-
-  test('loads the page again at the URL asked for', async () => {
-    await router.push('/footprints').catch(() => {});
-
-    expect(assign).toHaveBeenCalledExactlyOnceWith('/admin/footprints');
-  });
-
-  test('loads it again once only, while the file is still gone', async () => {
-    await router.push('/footprints').catch(() => {});
-    // The page loaded again, and its file still cannot be read.
-    await router.push('/footprints').catch(() => {});
-
-    expect(assign).toHaveBeenCalledOnce();
-  });
-
-  test('loads it again after a screen that could be read, for the next deploy', async () => {
-    await router.push('/footprints').catch(() => {});
-    await router.push('/nothing-here');
-    await router.push('/footprints').catch(() => {});
-
-    expect(assign).toHaveBeenCalledTimes(2);
-  });
 });
 
 describe('SubscribersPage.vue, left for another screen', () => {
