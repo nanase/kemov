@@ -415,4 +415,26 @@ describe('版の履歴', () => {
 
     expect(requests).toEqual([]);
   });
+
+  // #322's sort and these dates together: a date read keeps the order pressed.
+  test('keeps the order a heading was pressed for when a date narrows the list', async () => {
+    answers = { 'GET /revisions': { revisions: [] }, 'GET /publications': { publications: [] } };
+    wrapper = await mountPage(HistoryPage);
+    await flushPromises();
+
+    await wrapper
+      .findAll('thead th')
+      .find((th) => th.text().replace(/[▲▼]/g, '') === 'entity')!
+      .find('button')
+      .trigger('click');
+    await flushPromises();
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    requests = [];
+    await wrapper.get('.toolbar input[aria-label="開始日"]').setValue('2026-11-01');
+    await vi.advanceTimersByTimeAsync(500);
+    await flushPromises();
+
+    expect(requests).toEqual(['GET /revisions?from=2026-11-01&sort=entity&dir=asc']);
+  });
 });

@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 
 import HelpLink from '../components/HelpLink.vue';
+import SortHeader from '../components/SortHeader.vue';
 import { AdminApiError, deleteJson, getJson, postJson, putJson } from '../lib/api';
 import {
   addedOn,
@@ -10,8 +11,11 @@ import {
   noteChanged,
   noteFromInput,
   savedToast,
+  WHITELIST_COLUMNS,
+  WHITELIST_SORT,
   type SourceWhitelistEntry,
 } from '../lib/source-whitelist';
+import { useTableSort } from '../lib/table-sort';
 import { showToast } from '../lib/toast';
 
 /**
@@ -45,6 +49,8 @@ const busyPrefixes = ref<Set<string>>(new Set());
 const confirming = ref<string | null>(null);
 
 const count = computed(() => entries.value.length);
+// Sorted by the note as saved, not as typed into `drafts`: a row does not move while it is written in (#322).
+const { sort, sorted, sortBy } = useTableSort(() => entries.value, WHITELIST_COLUMNS, WHITELIST_SORT);
 
 async function load(): Promise<void> {
   loading.value = true;
@@ -188,14 +194,14 @@ onMounted(load);
             <table class="grid">
               <thead>
                 <tr>
-                  <th>URL の先頭</th>
-                  <th>メモ</th>
-                  <th>追加日 (JST)</th>
+                  <SortHeader column="prefix" :current="sort" @sort="sortBy">URL の先頭</SortHeader>
+                  <SortHeader column="note" :current="sort" @sort="sortBy">メモ</SortHeader>
+                  <SortHeader column="createdAt" :current="sort" @sort="sortBy">追加日 (JST)</SortHeader>
                   <th>操作</th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="entry in entries" :key="entry.prefix">
+                <tr v-for="entry in sorted" :key="entry.prefix">
                   <td>
                     <span class="clip num" :title="entry.prefix">{{ entry.prefix }}</span>
                   </td>

@@ -1,5 +1,6 @@
 import type { FootprintsEvent } from '@/admin/lib/footprints';
 import { pageTitle, SIDEBAR_GROUPS } from '@/admin/lib/sidebar';
+import { sortRows } from '@/admin/lib/table-sort';
 import {
   ANNOUNCERS,
   announcerLabel,
@@ -7,7 +8,9 @@ import {
   fieldForSaveError,
   formatCount,
   linkableEvents,
+  milestonesColumns,
   milestonesQuery,
+  MILESTONES_SORT,
   milestoneTitle,
   keepsSourcesPrivate,
   needsNoSource,
@@ -177,5 +180,46 @@ describe('the sidebar', () => {
 
     expect(pages.indexOf('subscribers')).toEqual(pages.indexOf('snaps') + 1);
     expect(pageTitle('subscribers')).toEqual('登録者数の節目');
+  });
+});
+
+describe('milestonesColumns', () => {
+  const row = (milestoneId: number, fields: Partial<SubscriberMilestone> = {}): SubscriberMilestone => ({
+    ...MILESTONE,
+    milestoneId,
+    ...fields,
+  });
+  const titles: Record<number, string> = { 1: 'ぼ', 2: 'ほ' };
+  const columns = milestonesColumns(['UCb', 'UCa'], (eventId) => titles[eventId] ?? `event_id ${eventId}`);
+  const ids = (rows: SubscriberMilestone[]): number[] => rows.map((m) => m.milestoneId);
+
+  test('starts in the order the worker answers: by the date reached', () => {
+    const rows = [row(3, { reachedDate: '2024-05' }), row(1, { reachedDate: '2024-05-01' })];
+
+    expect(ids(sortRows(rows, columns, MILESTONES_SORT))).toEqual([3, 1]);
+  });
+
+  test("sorts the members by the members' saved order, a member it does not know last", () => {
+    const rows = [row(1, { channelId: 'UCa' }), row(2, { channelId: 'UCgone' }), row(3, { channelId: 'UCb' })];
+
+    expect(ids(sortRows(rows, columns, { key: 'member', dir: 'asc' }))).toEqual([3, 1, 2]);
+    expect(ids(sortRows(rows, columns, { key: 'member', dir: 'desc' }))).toEqual([1, 3, 2]);
+  });
+
+  test('sorts the count as a number and the announcer by the order they are defined in', () => {
+    const rows = [
+      row(1, { subscriberCount: 10000, announcedBy: 'listener' }),
+      row(2, { subscriberCount: 9000, announcedBy: 'member' }),
+    ];
+
+    expect(ids(sortRows(rows, columns, { key: 'count', dir: 'asc' }))).toEqual([2, 1]);
+    expect(ids(sortRows(rows, columns, { key: 'announcedBy', dir: 'asc' }))).toEqual([2, 1]);
+  });
+
+  test('sorts the linked event by its title, a milestone with none last both ways', () => {
+    const rows = [row(1, { eventId: null }), row(2, { eventId: 1 }), row(3, { eventId: 2 })];
+
+    expect(ids(sortRows(rows, columns, { key: 'event', dir: 'asc' }))).toEqual([3, 2, 1]);
+    expect(ids(sortRows(rows, columns, { key: 'event', dir: 'desc' }))).toEqual([2, 3, 1]);
   });
 });

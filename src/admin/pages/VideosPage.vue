@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue';
 
 import HelpLink from '../components/HelpLink.vue';
+import SortHeader from '../components/SortHeader.vue';
 import SplitHandle from '../components/SplitHandle.vue';
 import { AdminApiError, deleteJson, errorDetail, getJson, putJson } from '../lib/api';
 import { useCrumbDetail } from '../lib/crumb';
@@ -10,15 +11,22 @@ import {
   AVAILABILITY_LABEL,
   emptyOverrideFields,
   fieldForSaveError,
+  fieldsOnReadAgain,
+  savedOverrideFields,
+  typedAfterWrite,
   overridesNothing,
-  toOverrideFormFields,
   TYPE_LABEL,
   TYPES,
+  VIDEO_SORT,
+  videosQuery,
   type CollectedVideo,
   type OverrideFieldKey,
   type OverrideFormFields,
+  type OverrideFormKey,
   type VideoOverride,
+  type VideoSortKey,
 } from '../lib/videos';
+import { nextSort, type SortState } from '../lib/table-sort';
 import { showToast } from '../lib/toast';
 import { previewOpen } from '../lib/preview';
 
@@ -37,6 +45,11 @@ const overrideByVideoId = ref<Map<string, VideoOverride>>(new Map());
 const loading = ref(false);
 const loadError = ref<string | null>(null);
 const q = ref('');
+// The worker sorts (#322): it answers only the first page of the order asked
+// for. The heading shows the sort of the rows on view, set when the answer
+// for a new sort is shown; `requestedSort` is the latest asked for.
+const sort = ref(VIDEO_SORT);
+let requestedSort = VIDEO_SORT;
 
 const selectedId = ref<string | null>(null);
 const detail = ref(false);
@@ -46,25 +59,48 @@ const saving = ref(false);
 const errorMessage = ref<string | null>(null);
 const errorField = ref<OverrideFieldKey | null>(null);
 
-const selected = computed(() => videos.value.find((v) => v.videoId === selectedId.value) ?? null);
+// The open video when a sort left it off the page that came back: the panel
+// stays on it rather than moving to another video (#322).
+const heldVideo = ref<CollectedVideo | null>(null);
+const selected = computed(
+  () =>
+    videos.value.find((v) => v.videoId === selectedId.value) ??
+    (heldVideo.value?.videoId === selectedId.value ? heldVideo.value : null),
+);
 const selectedOverride = computed(() =>
   selectedId.value === null ? null : (overrideByVideoId.value.get(selectedId.value) ?? null),
 );
 
-watch(selected, (video) => {
+// The fields a person typed into, toggled or chose since they were last
+// saved: reading the list again leaves them as they are (lib/videos.ts's
+// `fieldsOnReadAgain`). Only the panel's own controls add to it.
+let typed = new Set<OverrideFormKey>();
+// Counts the videos opened in the panel. What a save or a delete does to
+// `typed` and to the message applies only while its own video is still the one open.
+let opened = 0;
+
+function markTyped(key: OverrideFormKey): void {
+  typed.add(key);
+}
+
+/** Sets the panel's fields for `video`, read again when it is `previous`. */
+function setFields(video: CollectedVideo | null, previous: CollectedVideo | null | undefined): void {
+  if (video?.videoId !== previous?.videoId) opened++;
+
   errorMessage.value = null;
   errorField.value = null;
 
-  if (video === null) {
-    fields.value = emptyOverrideFields();
+  const saved = savedOverrideFields(video === null ? null : (overrideByVideoId.value.get(video.videoId) ?? null));
 
-    return;
+  if (video !== null && video.videoId === previous?.videoId) {
+    fields.value = fieldsOnReadAgain(fields.value, typed, saved);
+  } else {
+    typed = new Set();
+    fields.value = saved;
   }
+}
 
-  const override = overrideByVideoId.value.get(video.videoId);
-
-  fields.value = override === undefined ? emptyOverrideFields() : toOverrideFormFields(override);
-});
+watch(selected, setFields);
 
 async function fetchOverrides(): Promise<Map<string, VideoOverride>> {
   const body = await getJson<{ videoOverrides: VideoOverride[] }>('/video-overrides');
@@ -78,15 +114,16 @@ async function fetchOverrides(): Promise<Map<string, VideoOverride>> {
 // captures its own generation and only applies a response still on it.
 let loadRequestId = 0;
 
-async function load(): Promise<void> {
+/** Reads the list. `keepSelected` keeps the open video open when it is not on the page that comes back. */
+async function load(order: SortState<VideoSortKey> = requestedSort, keepSelected = false): Promise<void> {
   loading.value = true;
   loadError.value = null;
+  requestedSort = order;
 
   const requestId = ++loadRequestId;
 
   try {
-    const query = q.value.trim() === '' ? '' : `?q=${encodeURIComponent(q.value.trim())}`;
-    const body = await getJson<{ videos: CollectedVideo[] }>(`/videos${query}`);
+    const body = await getJson<{ videos: CollectedVideo[] }>(`/videos${videosQuery(q.value, order)}`);
 
     // Before videos.value changes, not after: that assignment is what fires
     // watch(selected, ...) below (selected depends on videos.value), and
@@ -98,18 +135,30 @@ async function load(): Promise<void> {
 
     if (requestId !== loadRequestId) return;
 
+    // Held before the list changes, so the panel never sees its video go.
+    if (keepSelected && selected.value !== null) heldVideo.value = selected.value;
+
     overrideByVideoId.value = overrides;
     videos.value = body.videos;
+    sort.value = order;
 
     if (selectedId.value === null && videos.value.length > 0) {
       selectedId.value = videos.value[0]!.videoId;
     } else if (selectedId.value !== null && !videos.value.some((v) => v.videoId === selectedId.value)) {
-      selectedId.value = videos.value.length > 0 ? videos.value[0]!.videoId : null;
-      detail.value = false;
+      if (!keepSelected || heldVideo.value?.videoId !== selectedId.value) {
+        heldVideo.value = null;
+        selectedId.value = videos.value.length > 0 ? videos.value[0]!.videoId : null;
+        detail.value = false;
+      } else {
+        // The held video is still the same object, so the watcher above does
+        // not run: its override was read again all the same.
+        setFields(heldVideo.value, heldVideo.value);
+      }
     }
   } catch (error) {
     if (requestId !== loadRequestId) return;
 
+    requestedSort = sort.value;
     loadError.value = error instanceof AdminApiError ? error.message : String(error);
   } finally {
     if (requestId === loadRequestId) loading.value = false;
@@ -117,6 +166,10 @@ async function load(): Promise<void> {
 }
 
 function selectRow(videoId: string): void {
+  // As the other screens hold the selection while a write is on its way.
+  if (saving.value) return;
+
+  heldVideo.value = null;
   selectedId.value = videoId;
   detail.value = true;
 }
@@ -126,11 +179,24 @@ function back(): void {
 }
 
 function toggle(key: OverrideFieldKey, collectedValue: string | null): void {
+  markTyped(key);
   if (fields.value[key] === null) {
     fields.value[key] = collectedValue ?? '';
   } else {
     fields.value[key] = null;
   }
+}
+
+/**
+ * After a write went through: a field stored as it was sent is no longer
+ * typed into, so the list read next gives it what was stored; one typed into
+ * after the write was sent stays. A delete stores nothing typed, and lets go
+ * of every field. Not when another video was opened meanwhile.
+ */
+function typedOnceWritten(sent: OverrideFormFields | null, openedAt: number): void {
+  if (openedAt !== opened) return;
+
+  typed = sent === null ? new Set() : typedAfterWrite(typed, fields.value, sent);
 }
 
 async function save(): Promise<void> {
@@ -140,19 +206,27 @@ async function save(): Promise<void> {
   errorMessage.value = null;
   errorField.value = null;
 
+  // What is sent: a field typed into after this stays typed into (`typedOnceWritten`).
+  const sent = { ...fields.value };
+  const openedAt = opened;
+
   try {
-    if (overridesNothing(fields.value)) {
+    if (overridesNothing(sent)) {
       if (overrideByVideoId.value.has(selectedId.value)) {
         await deleteJson(`/video-overrides/${encodeURIComponent(selectedId.value)}`);
         showToast('上書きを削除しました');
       }
     } else {
-      await putJson(`/video-overrides/${encodeURIComponent(selectedId.value)}`, fields.value);
+      await putJson(`/video-overrides/${encodeURIComponent(selectedId.value)}`, sent);
       showToast('保存しました');
     }
 
-    await load();
+    typedOnceWritten(overridesNothing(sent) ? null : sent, openedAt);
+    await load(requestedSort, true);
   } catch (error) {
+    // A search or 再読み込み can open another video while this is on its way.
+    if (openedAt !== opened) return;
+
     if (error instanceof AdminApiError) {
       errorMessage.value = error.message;
       errorField.value = fieldForSaveError(errorDetail(error));
@@ -169,11 +243,16 @@ async function removeOverride(): Promise<void> {
 
   saving.value = true;
 
+  const openedAt = opened;
+
   try {
     await deleteJson(`/video-overrides/${encodeURIComponent(selectedId.value)}`);
-    await load();
+    typedOnceWritten(null, openedAt);
+    await load(requestedSort, true);
     showToast('上書きを削除しました');
   } catch (error) {
+    if (openedAt !== opened) return;
+
     errorMessage.value = error instanceof AdminApiError ? error.message : String(error);
   } finally {
     saving.value = false;
@@ -184,10 +263,19 @@ let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
 watch(q, () => {
   if (searchTimer !== null) clearTimeout(searchTimer);
-  searchTimer = setTimeout(load, 300);
+  searchTimer = setTimeout(() => load(), 300);
 });
 
-onMounted(load);
+// The open video stays open, and what was typed into it stays, whichever
+// page the new order brings. Not while a save is on its way: its own read
+// of the list would be dropped for the sort's.
+function sortBy(key: VideoSortKey): void {
+  if (saving.value) return;
+
+  void load(nextSort(requestedSort, key), true);
+}
+
+onMounted(() => load());
 
 useCrumbDetail(() => (selected.value ? (selectedOverride.value?.title ?? selected.value.title) : null));
 
@@ -204,7 +292,15 @@ const VideoPreview = defineAsyncComponent(() => import('../components/previews/V
         <h2>配信・動画</h2>
         <HelpLink section="videos" />
         <span class="chip">収集した記録</span>
-        <input v-model="q" type="text" class="btn" placeholder="タイトルで絞り込み" aria-label="タイトルで絞り込み" />
+        <!-- Held while a save is on its way, as あしあと holds its filters: the list read again could open another video. -->
+        <input
+          v-model="q"
+          type="text"
+          class="btn"
+          placeholder="タイトルで絞り込み"
+          aria-label="タイトルで絞り込み"
+          :disabled="saving"
+        />
         <span class="grow"></span>
         <span class="sub num">{{ videos.length }} 件</span>
       </div>
@@ -212,16 +308,16 @@ const VideoPreview = defineAsyncComponent(() => import('../components/previews/V
         <div v-if="loadError" class="empty-note">
           <b>読み込みに失敗しました</b>
           <div class="sub">{{ loadError }}</div>
-          <button class="btn quiet" type="button" :disabled="loading" @click="load">再読み込み</button>
+          <button class="btn quiet" type="button" :disabled="loading || saving" @click="load()">再読み込み</button>
         </div>
         <table class="grid">
           <thead>
             <tr>
-              <th>タイトル</th>
-              <th>公開</th>
-              <th>種別</th>
-              <th>公開状況</th>
-              <th>上書き</th>
+              <SortHeader column="title" :current="sort" :disabled="saving" @sort="sortBy">タイトル</SortHeader>
+              <SortHeader column="publishedAt" :current="sort" :disabled="saving" @sort="sortBy">公開</SortHeader>
+              <SortHeader column="type" :current="sort" :disabled="saving" @sort="sortBy">種別</SortHeader>
+              <SortHeader column="availability" :current="sort" :disabled="saving" @sort="sortBy">公開状況</SortHeader>
+              <SortHeader column="override" :current="sort" :disabled="saving" @sort="sortBy">上書き</SortHeader>
             </tr>
           </thead>
           <tbody>
@@ -280,7 +376,13 @@ const VideoPreview = defineAsyncComponent(() => import('../components/previews/V
               <span class="k">タイトル</span>
               <span class="vals">
                 <span class="collected" :class="{ struck: fields.title !== null }">{{ selected.title }}</span>
-                <input v-if="fields.title !== null" v-model="fields.title" type="text" aria-label="タイトルの上書き" />
+                <input
+                  v-if="fields.title !== null"
+                  v-model="fields.title"
+                  type="text"
+                  aria-label="タイトルの上書き"
+                  @input="markTyped('title')"
+                />
               </span>
               <button
                 class="toggle"
@@ -297,7 +399,12 @@ const VideoPreview = defineAsyncComponent(() => import('../components/previews/V
                 <span class="collected" :class="{ struck: fields.type !== null }">{{
                   selected.type ? TYPE_LABEL[selected.type] : '—'
                 }}</span>
-                <select v-if="fields.type !== null" v-model="fields.type" aria-label="種別の上書き">
+                <select
+                  v-if="fields.type !== null"
+                  v-model="fields.type"
+                  aria-label="種別の上書き"
+                  @change="markTyped('type')"
+                >
                   <option v-for="t in TYPES" :key="t" :value="t">{{ TYPE_LABEL[t] }}</option>
                 </select>
               </span>
@@ -316,7 +423,12 @@ const VideoPreview = defineAsyncComponent(() => import('../components/previews/V
                 <span class="collected" :class="{ struck: fields.availability !== null }">{{
                   AVAILABILITY_LABEL[selected.availability]
                 }}</span>
-                <select v-if="fields.availability !== null" v-model="fields.availability" aria-label="公開状況の上書き">
+                <select
+                  v-if="fields.availability !== null"
+                  v-model="fields.availability"
+                  aria-label="公開状況の上書き"
+                  @change="markTyped('availability')"
+                >
                   <option v-for="a in AVAILABILITIES" :key="a" :value="a">{{ AVAILABILITY_LABEL[a] }}</option>
                 </select>
               </span>
@@ -332,7 +444,7 @@ const VideoPreview = defineAsyncComponent(() => import('../components/previews/V
 
           <div class="field">
             <label for="f-memo">メモ（非公開）</label>
-            <textarea id="f-memo" v-model="fields.memo"></textarea>
+            <textarea id="f-memo" v-model="fields.memo" @input="markTyped('memo')"></textarea>
           </div>
         </div>
         <PreviewPane v-if="previewOpen">

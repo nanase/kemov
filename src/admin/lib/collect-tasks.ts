@@ -3,6 +3,8 @@
  * (added alongside this screen).
  */
 
+import { rankOf, type SortColumns, type SortState } from './table-sort';
+
 export interface CollectTask {
   kind: string;
   targetId: string;
@@ -31,3 +33,18 @@ export function kindLabel(kind: string): string {
 export function targetLabel(task: CollectTask): string {
   return task.displayName ?? task.targetId;
 }
+
+const kindRank = rankOf(Object.keys(KIND_LABEL));
+
+export type CollectSortKey = 'kind' | 'target' | 'attempts' | 'updatedAt';
+
+/** The table's columns that sort (#322). 種別 sorts by the order the kinds are named in above. */
+export const COLLECT_COLUMNS: SortColumns<CollectTask, CollectSortKey> = {
+  kind: { value: (t) => kindRank(t.kind) },
+  target: { value: (t) => targetLabel(t), text: true },
+  attempts: { value: (t) => t.attempts },
+  updatedAt: { value: (t) => t.updatedAt },
+};
+
+/** The sort the table starts on (#322): the rows stay as they came until a heading is pressed. */
+export const COLLECT_SORT: SortState<CollectSortKey> = { key: 'updatedAt', dir: 'desc' };

@@ -7,6 +7,7 @@ import BulkPublishOutcome from '../components/BulkPublishOutcome.vue';
 import FootprintsInspector from '../components/FootprintsInspector.vue';
 import HelpLink from '../components/HelpLink.vue';
 import RepublishBand from '../components/RepublishBand.vue';
+import SortHeader from '../components/SortHeader.vue';
 import { AdminApiError, getJson, postJson } from '../lib/api';
 import {
   allTicked,
@@ -22,6 +23,8 @@ import {
 import type { BulkPublishAnswer } from '../lib/bulk-publish-answer';
 import { SAVE_TOAST } from '../lib/editing';
 import {
+  FOOTPRINTS_COLUMNS,
+  FOOTPRINTS_SORT,
   footprintsQuery,
   kindLabel,
   STATUS_OPTIONS,
@@ -36,6 +39,7 @@ import { liveMarkFor } from '../lib/publishing';
 import { footprintsBandText } from '../lib/republish';
 import { countText } from '../lib/list-count';
 import { useListTotal } from '../lib/list-total';
+import { useTableSort } from '../lib/table-sort';
 import { showToast } from '../lib/toast';
 import { confirmDiscard } from '../lib/unsaved-guard';
 
@@ -73,6 +77,7 @@ const { whitelist, failed: whitelistFailed, load: loadWhitelist } = useWhitelist
 const shortOnly = ref(false);
 // The row last saved, published or withdrawn, kept in the table at the place
 // it had until another row is selected or a filter changes (`withKeptRow`).
+// The place is in the order shown, whichever column the table is sorted by.
 const keptId = ref<number | null>(null);
 let keptIndex = 0;
 // The kept row as it was when kept: what the table shows when it cannot be read again.
@@ -103,6 +108,19 @@ function keptOnly(e: FootprintsEvent): boolean {
 
   return !answeredIds.value.has(e.eventId) || (shortOnlyApplied.value && !isShortOfSources(e, whitelist.value));
 }
+
+// The rows in the order the table shows them (#322). A row in the table only
+// because it is kept is not sorted with the rest: it stays where it was shown.
+const {
+  sort,
+  sorted: sortedAnswered,
+  sortBy,
+} = useTableSort(() => shown.value.filter((e) => !keptOnly(e)), FOOTPRINTS_COLUMNS, FOOTPRINTS_SORT);
+const sorted = computed(() => {
+  const kept = shown.value.find(keptOnly);
+
+  return kept === undefined ? sortedAnswered.value : withKeptRow(sortedAnswered.value, kept, keptIndex);
+});
 
 const matchedCount = computed(() => shown.value.filter((e) => !keptOnly(e)).length);
 const keyOf = (e: FootprintsEvent): number => e.eventId;
@@ -177,7 +195,7 @@ async function load(): Promise<void> {
     if (selectedId.value === null && !adding.value && shown.value.length > 0) {
       const requested = shown.value.find((e) => e.eventId === requestedId);
 
-      selectedId.value = (requested ?? shown.value[0]!).eventId;
+      selectedId.value = (requested ?? sorted.value[0]!).eventId;
       // Unlike the default above, a row asked for by name is opened, so a
       // narrow screen lands on its edit panel rather than on the table.
       if (requested !== undefined) detail.value = true;
@@ -239,8 +257,8 @@ async function readKept(eventId: number): Promise<FootprintsEvent | null> {
 /** The panel's own save, publish, withdraw or delete: the row it shows stays in the table. */
 function keepAndReload(): Promise<void> {
   keptId.value = selectedId.value;
-  keptIndex = events.value.findIndex((e) => e.eventId === selectedId.value);
-  keptCopy = events.value[keptIndex] ?? null;
+  keptIndex = sorted.value.findIndex((e) => e.eventId === selectedId.value);
+  keptCopy = events.value.find((e) => e.eventId === selectedId.value) ?? null;
 
   return reload();
 }
@@ -300,7 +318,7 @@ function back(): void {
 
   if (adding.value) {
     adding.value = false;
-    selectedId.value = shown.value[0]?.eventId ?? null;
+    selectedId.value = sorted.value[0]?.eventId ?? null;
   }
 }
 
@@ -332,7 +350,7 @@ function toggleShortOnly(): void {
   shortOnly.value = !shortOnly.value;
 
   if (!adding.value && !shown.value.some((e) => e.eventId === selectedId.value)) {
-    selectedId.value = shown.value[0]?.eventId ?? null;
+    selectedId.value = sorted.value[0]?.eventId ?? null;
     detail.value = false;
   }
 }
@@ -367,7 +385,7 @@ async function created(eventId: number): Promise<void> {
     openRow(eventId);
     showToast(SAVE_TOAST.saveDraft);
   } else {
-    selectedId.value = shown.value[0]?.eventId ?? null;
+    selectedId.value = sorted.value[0]?.eventId ?? null;
     detail.value = false;
     showToast(`${SAVE_TOAST.saveDraft}（現在の絞り込みでは非表示）`);
   }
@@ -502,18 +520,18 @@ onMounted(() => {
                   @change="ticked = toggleAll(ticked, shown, keyOf)"
                 />
               </th>
-              <th>状態</th>
-              <th>日付</th>
-              <th>種類</th>
-              <th>タイトル</th>
+              <SortHeader column="status" :current="sort" @sort="sortBy">状態</SortHeader>
+              <SortHeader column="date" :current="sort" @sort="sortBy">日付</SortHeader>
+              <SortHeader column="kind" :current="sort" @sort="sortBy">種類</SortHeader>
+              <SortHeader column="title" :current="sort" @sort="sortBy">タイトル</SortHeader>
               <th>メンバー</th>
-              <th>出典</th>
-              <th>event_id</th>
+              <SortHeader column="sources" :current="sort" @sort="sortBy">出典</SortHeader>
+              <SortHeader column="eventId" :current="sort" @sort="sortBy">event_id</SortHeader>
             </tr>
           </thead>
           <tbody>
             <tr
-              v-for="e in shown"
+              v-for="e in sorted"
               :key="e.eventId"
               :aria-selected="e.eventId === selectedId"
               tabindex="0"

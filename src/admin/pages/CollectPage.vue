@@ -2,9 +2,11 @@
 import { onMounted, ref } from 'vue';
 
 import HelpLink from '../components/HelpLink.vue';
+import SortHeader from '../components/SortHeader.vue';
 import { AdminApiError, getJson, postJson } from '../lib/api';
-import { kindLabel, targetLabel, type CollectTask } from '../lib/collect-tasks';
+import { COLLECT_COLUMNS, COLLECT_SORT, kindLabel, targetLabel, type CollectTask } from '../lib/collect-tasks';
 import { jstClock } from '../lib/snapshots';
+import { useTableSort } from '../lib/table-sort';
 import { showToast } from '../lib/toast';
 
 /**
@@ -21,6 +23,7 @@ const loadError = ref<string | null>(null);
 // a single busyKey did exactly that, since a second row starting its own
 // action stops matching the first row's own comparison.
 const busyKeys = ref<Set<string>>(new Set());
+const { sort, sorted, sortBy } = useTableSort(() => tasks.value, COLLECT_COLUMNS, COLLECT_SORT);
 
 function rowKey(task: CollectTask): string {
   return `${task.kind}/${task.targetId}`;
@@ -103,15 +106,15 @@ onMounted(load);
         <table v-if="tasks.length > 0" class="grid">
           <thead>
             <tr>
-              <th>種別</th>
-              <th>対象</th>
-              <th>試行回数</th>
-              <th>最終更新 (JST)</th>
+              <SortHeader column="kind" :current="sort" @sort="sortBy">種別</SortHeader>
+              <SortHeader column="target" :current="sort" @sort="sortBy">対象</SortHeader>
+              <SortHeader column="attempts" :current="sort" @sort="sortBy">試行回数</SortHeader>
+              <SortHeader column="updatedAt" :current="sort" @sort="sortBy">最終更新 (JST)</SortHeader>
               <th>操作</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="task in tasks" :key="rowKey(task)">
+            <tr v-for="task in sorted" :key="rowKey(task)">
               <td class="nowrap">
                 <span class="sub">{{ kindLabel(task.kind) }}</span>
               </td>

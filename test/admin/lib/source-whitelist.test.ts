@@ -7,7 +7,11 @@ import {
   noteChanged,
   noteFromInput,
   savedToast,
+  WHITELIST_COLUMNS,
+  WHITELIST_SORT,
+  type SourceWhitelistEntry,
 } from '@/admin/lib/source-whitelist';
+import { sortRows } from '@/admin/lib/table-sort';
 
 const ENTRY = {
   prefix: 'https://prtimes.jp/',
@@ -97,5 +101,41 @@ describe('savedToast', () => {
 
   test('says the timeline was not, when it could not be written', () => {
     expect(savedToast('削除しました', false)).toEqual('本番の年表への反映に失敗しました');
+  });
+});
+
+describe('WHITELIST_COLUMNS', () => {
+  const entry = (prefix: string, note: string | null, createdAt: string): SourceWhitelistEntry => ({
+    prefix,
+    note,
+    createdAt,
+    updatedAt: createdAt,
+  });
+  const entries = [
+    entry('https://b.example/', 'い', '2026-09-02T00:00:00Z'),
+    entry('https://a.example/', null, '2026-09-01T00:00:00Z'),
+    entry('https://c.example/', 'あ', '2026-09-03T00:00:00Z'),
+  ];
+  const prefixes = (list: SourceWhitelistEntry[]): string[] => list.map((e) => e.prefix);
+
+  test('starts in the order the entries were added', () => {
+    expect(prefixes(sortRows(entries, WHITELIST_COLUMNS, WHITELIST_SORT))).toEqual([
+      'https://a.example/',
+      'https://b.example/',
+      'https://c.example/',
+    ]);
+  });
+
+  test('sorts the note as saved, an entry with none last both ways', () => {
+    expect(prefixes(sortRows(entries, WHITELIST_COLUMNS, { key: 'note', dir: 'asc' }))).toEqual([
+      'https://c.example/',
+      'https://b.example/',
+      'https://a.example/',
+    ]);
+    expect(prefixes(sortRows(entries, WHITELIST_COLUMNS, { key: 'note', dir: 'desc' }))).toEqual([
+      'https://b.example/',
+      'https://c.example/',
+      'https://a.example/',
+    ]);
   });
 });
