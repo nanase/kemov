@@ -1,7 +1,13 @@
 import { env } from 'cloudflare:test';
 
 import { createEvent } from '../src/admin/footprints';
-import { publishEvent, publishFootprintsNow, saveEvent, withdrawEvent } from '../src/admin/footprints-publish';
+import {
+  publishEvent,
+  publishEventsInBulk,
+  publishFootprintsNow,
+  saveEvent,
+  withdrawEvent,
+} from '../src/admin/footprints-publish';
 import { addSourceWhitelist } from '../src/admin/source-whitelist';
 import { createMilestone, deleteMilestone, getMilestone } from '../src/admin/subscriber-milestones';
 import {
@@ -1542,5 +1548,42 @@ describe('publishMilestonesInBulk (#321)', () => {
     ['more than 100', Array.from({ length: 101 }, (_, index) => index + 1)],
   ])('refuses ids that are %s', async (_, ids) => {
     expect((await bulk(ids)).status).toEqual(400);
+  });
+});
+
+describe('a まとめて公開 of events whose batch fails (#321)', () => {
+  // The timeline is built again from what was recorded, which takes in a
+  // revision another request recorded without writing either JSON: the
+  // milestones JSON follows it, as it does after a publish that went through.
+  test('builds the milestones JSON again from the timeline it left', async () => {
+    const eventId = await liveEvent('記念配信');
+
+    await createPublished({ eventId });
+    await env.DB.prepare(
+      `INSERT INTO revision (entity, entity_key, action, body, created_via)
+       SELECT 'footprints_event', entity_key, 'publish', json_set(body, '$.title', '改題'), 'admin'
+         FROM revision WHERE entity = 'footprints_event' AND entity_key = ?1
+        ORDER BY revision_id DESC LIMIT 1`,
+    )
+      .bind(String(eventId))
+      .run();
+
+    const created = await createEvent(env, eventFields('別の出来事'));
+    const draftId = ((await created.json()) as { event: { eventId: number } }).event.eventId;
+    const failingBatch: Env = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get(target, property) {
+          if (property === 'batch') return () => Promise.reject(new Error('D1 is down'));
+
+          const value = Reflect.get(target, property) as unknown;
+
+          return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+        },
+      }),
+    };
+
+    await expect(publishEventsInBulk(failingBatch, { ids: [draftId] }, NOW)).rejects.toThrow('D1 is down');
+    expect((await storedMilestones())[0]!.event).toMatchObject({ event_id: eventId, title: '改題' });
   });
 });

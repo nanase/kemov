@@ -292,10 +292,10 @@ function differs(body: string | null, shape: Record<string, unknown>): boolean {
   return body === null || JSON.stringify(JSON.parse(body)) !== JSON.stringify(shape);
 }
 
-/** The latest revisions of every tune and person, as `changedAlongside` compares them. */
+/** The latest revisions of every tune and person, keyed by `entity_key`, as `changedAlongside` compares them. */
 interface AlongsideRevisions {
-  tunes: readonly LatestRevisionRow[];
-  people: readonly LatestRevisionRow[];
+  tunes: ReadonlyMap<string, LatestRevisionRow>;
+  people: ReadonlyMap<string, LatestRevisionRow>;
 }
 
 /**
@@ -306,7 +306,11 @@ interface AlongsideRevisions {
 async function readAlongsideRevisions(env: Env): Promise<AlongsideRevisions> {
   const [tunes, people] = await Promise.all([latestRevisions(env, 'genet_tune'), latestRevisions(env, 'genet_person')]);
 
-  return { tunes, people };
+  // Keyed once here: まとめて公開 compares each stream's tunes against them (#321).
+  return {
+    tunes: new Map(tunes.map((r) => [r.entity_key, r])),
+    people: new Map(people.map((r) => [r.entity_key, r])),
+  };
 }
 
 /**
@@ -321,8 +325,7 @@ function changedAlongside(
   tunes: readonly GenetTune[],
   people: readonly PersonRow[],
 ): LoggedRevision[] {
-  const tuneRevision = new Map(revisions.tunes.map((r) => [r.entity_key, r]));
-  const personRevision = new Map(revisions.people.map((r) => [r.entity_key, r]));
+  const { tunes: tuneRevision, people: personRevision } = revisions;
 
   return [
     ...tunes.flatMap((tune) => {

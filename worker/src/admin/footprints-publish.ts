@@ -4,6 +4,7 @@ import { refusal, refuse } from '../lib/refusal';
 import { readSourceWhitelist, sourcesEnough } from '../lib/source-whitelist';
 import { formatTimestamp } from '../lib/time';
 import { heldToVersion, writtenAt, type HeldToVersion } from '../lib/edit-version';
+import type { BulkPublishAnswer } from '../../../src/admin/lib/bulk-publish-answer';
 import { bulkResponse, isPositiveId, publishInBulk, readBulkIds, type BulkStep } from './bulk-publish';
 import {
   newestRevisionOf,
@@ -544,17 +545,27 @@ export async function publishEventsInBulk(env: Env, body: Record<string, unknown
     });
   }
 
-  const answer = await publishInBulk(
-    env,
-    {
-      target: footprintsTarget(whitelist),
-      read: readEvents,
-      goneText: NO_EVENT_TEXT,
-      notWrittenText: NOT_WRITTEN_TEXT,
-    },
-    steps,
-    now,
-  );
+  let answer: BulkPublishAnswer<number>;
+
+  try {
+    answer = await publishInBulk(
+      env,
+      {
+        target: footprintsTarget(whitelist),
+        read: readEvents,
+        goneText: NO_EVENT_TEXT,
+        notWrittenText: NOT_WRITTEN_TEXT,
+      },
+      steps,
+      now,
+    );
+  } catch (error) {
+    // A batch that failed has the timeline built again from what was
+    // recorded, which may have moved it on to other requests' revisions.
+    await republishMilestonesForEvents(env, now);
+
+    throw error;
+  }
 
   // Recorded: the timeline may have moved on, even for a row whose revision
   // was not logged, since the rebuild takes in other requests' too.
