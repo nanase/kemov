@@ -96,17 +96,22 @@ beforeEach(() => {
       requests.push(request);
 
       if (holding?.test(request)) await new Promise<void>((go) => held.push(go));
-      if (request.startsWith('DELETE /video-overrides/')) overrides = [];
-      if (request.startsWith('PUT /video-overrides/')) {
+
+      const failed = failing?.test(request) ?? false;
+
+      // A write that fails stores nothing. Only vid1 is ever written to.
+      if (!failed && request.startsWith('DELETE /video-overrides/')) {
+        overrides = overrides.filter((o) => (o as { videoId: string }).videoId !== 'vid1');
+      }
+      if (!failed && request.startsWith('PUT /video-overrides/')) {
         // The worker trims the title it stores, as a save can store other than what was sent.
         const sent = JSON.parse(String(init?.body)) as { title: string | null };
 
         overrides = [
+          ...overrides.filter((o) => (o as { videoId: string }).videoId !== 'vid1'),
           { videoId: 'vid1', ...sent, title: sent.title?.trim() ?? null, updatedAt: '2026-11-29T00:00:00Z' },
         ];
       }
-
-      const failed = failing?.test(request) ?? false;
 
       return new Response(
         JSON.stringify(failed ? { error: '読み込みに失敗しました', detail: 'down' } : answerFor(request)),
@@ -467,6 +472,75 @@ describe('配信・動画', () => {
 
     expect(titleInput().element.value).toBe('vid2 の上書き');
     expect(wrapper.find<HTMLTextAreaElement>('#f-memo').element.value).toBe('メモ');
+  });
+
+  // A save or a delete on its way, and the panel opened on another video meanwhile.
+  test('holds the row, the search and 再読み込み while a save is on its way', async () => {
+    failing = /sort=/;
+    await press('公開');
+    failing = null;
+    page = [VIDEO, OTHER_VIDEO];
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '再読み込み')!
+      .trigger('click');
+    await flushPromises();
+    failing = /sort=title/;
+    await press('タイトル');
+    failing = null;
+    await typeTitle('送った題');
+    holding = /^PUT /;
+    await button('保存').trigger('click');
+    await flushPromises();
+
+    await wrapper.findAll('tbody tr')[1]!.trigger('click');
+    expect(wrapper.find('.inspector-head h3').text()).toBe('歌枠');
+    expect(wrapper.find('input[aria-label="タイトルで絞り込み"]').attributes('disabled')).toBeDefined();
+    expect(button('再読み込み').attributes('disabled')).toBeDefined();
+  });
+
+  test.each([
+    [
+      'a save',
+      async () => {
+        await typeTitle('送った題');
+        await button('保存').trigger('click');
+      },
+      /^PUT /,
+    ],
+    ['a delete', () => button('上書きを削除').trigger('click'), /^DELETE /],
+  ])('leaves the video opened meanwhile as it is when %s fails', async (_, write, request) => {
+    overrides = [
+      {
+        videoId: 'vid1',
+        title: '既存の題',
+        type: null,
+        availability: null,
+        memo: null,
+        updatedAt: '2026-11-29T00:00:00Z',
+      },
+      { videoId: 'vid2', title: 'B0', type: null, availability: null, memo: null, updatedAt: '2026-11-29T00:00:00Z' },
+    ];
+    await press('公開');
+    // A search typed just before the write reads the list while it is on its way, and opens vid2.
+    await wrapper.find('input[aria-label="タイトルで絞り込み"]').setValue('雑');
+    holding = request;
+    failing = request;
+    await write();
+    await new Promise((go) => setTimeout(go, 350));
+    await flushPromises();
+    expect(wrapper.find('.inspector-head h3').text()).toBe('B0');
+
+    await release();
+    failing = null;
+    expect(wrapper.find('.panel.flag').exists()).toBe(false);
+
+    // vid2's title saved on another screen comes in: its untouched field is not taken for typed into.
+    overrides = [
+      { videoId: 'vid2', title: 'B1', type: null, availability: null, memo: null, updatedAt: '2026-11-29T01:00:00Z' },
+    ];
+    await press('公開');
+    expect(titleInput().element.value).toBe('B1');
   });
 
   test('does not sort while a save is on its way', async () => {

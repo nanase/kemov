@@ -71,9 +71,14 @@ const selectedOverride = computed(() =>
 
 // What `fields` were last set from: the saved override, or what a save sent.
 let fieldsBase = emptyOverrideFields();
+// Counts the videos opened in the panel. A save or a delete that fails puts
+// `fieldsBase` and its message back only while its own video is still the one open.
+let opened = 0;
 
 /** Sets the panel's fields for `video`, read again when it is `previous` (lib/videos.ts's `fieldsAfterReload`). */
 function setFields(video: CollectedVideo | null, previous: CollectedVideo | null | undefined): void {
+  if (video?.videoId !== previous?.videoId) opened++;
+
   errorMessage.value = null;
   errorField.value = null;
 
@@ -159,6 +164,9 @@ async function load(order: SortState<VideoSortKey> = requestedSort, keepSelected
 }
 
 function selectRow(videoId: string): void {
+  // As the other screens hold the selection while a write is on its way.
+  if (saving.value) return;
+
   heldVideo.value = null;
   selectedId.value = videoId;
   detail.value = true;
@@ -185,6 +193,7 @@ async function save(): Promise<void> {
 
   // What is sent: a field typed into after this is kept when the list is read again.
   const before = fieldsBase;
+  const openedAt = opened;
 
   fieldsBase = { ...fields.value };
 
@@ -201,6 +210,9 @@ async function save(): Promise<void> {
 
     await load(requestedSort, true);
   } catch (error) {
+    // A search or 再読み込み can open another video while this is on its way.
+    if (openedAt !== opened) return;
+
     fieldsBase = before;
     if (error instanceof AdminApiError) {
       errorMessage.value = error.message;
@@ -219,6 +231,7 @@ async function removeOverride(): Promise<void> {
   saving.value = true;
 
   const before = fieldsBase;
+  const openedAt = opened;
 
   fieldsBase = { ...fields.value };
 
@@ -227,6 +240,8 @@ async function removeOverride(): Promise<void> {
     await load(requestedSort, true);
     showToast('上書きを削除しました');
   } catch (error) {
+    if (openedAt !== opened) return;
+
     fieldsBase = before;
     errorMessage.value = error instanceof AdminApiError ? error.message : String(error);
   } finally {
@@ -267,7 +282,15 @@ const VideoPreview = defineAsyncComponent(() => import('../components/previews/V
         <h2>配信・動画</h2>
         <HelpLink section="videos" />
         <span class="chip">収集した記録</span>
-        <input v-model="q" type="text" class="btn" placeholder="タイトルで絞り込み" aria-label="タイトルで絞り込み" />
+        <!-- Held while a save is on its way, as あしあと holds its filters: the list read again could open another video. -->
+        <input
+          v-model="q"
+          type="text"
+          class="btn"
+          placeholder="タイトルで絞り込み"
+          aria-label="タイトルで絞り込み"
+          :disabled="saving"
+        />
         <span class="grow"></span>
         <span class="sub num">{{ videos.length }} 件</span>
       </div>
@@ -275,7 +298,7 @@ const VideoPreview = defineAsyncComponent(() => import('../components/previews/V
         <div v-if="loadError" class="empty-note">
           <b>読み込みに失敗しました</b>
           <div class="sub">{{ loadError }}</div>
-          <button class="btn quiet" type="button" :disabled="loading" @click="load()">再読み込み</button>
+          <button class="btn quiet" type="button" :disabled="loading || saving" @click="load()">再読み込み</button>
         </div>
         <table class="grid">
           <thead>
