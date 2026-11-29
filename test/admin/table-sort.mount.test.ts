@@ -33,9 +33,18 @@ function milestone(milestoneId: number, subscriberCount: number): SubscriberMile
 
 let requests: string[];
 let wrapper: VueWrapper;
-// A request answered with a 500, and one never answered.
+// A request answered with a 500, and one held until `release` is called.
 let failing: RegExp | null;
-let hanging: RegExp | null;
+let holding: RegExp | null;
+let held: (() => void)[];
+// The overrides the worker holds: a PUT saves one.
+let overrides: unknown[];
+
+async function release(): Promise<void> {
+  holding = null;
+  held.splice(0).forEach((go) => go());
+  await flushPromises();
+}
 
 const VIDEO = {
   videoId: 'vid1',
@@ -46,6 +55,8 @@ const VIDEO = {
   availability: 'public',
   hasOverride: false,
 };
+// The only video on the first page of the list sorted by title.
+const OTHER_VIDEO = { ...VIDEO, videoId: 'vid2', title: '雑談' };
 
 function answerFor(request: string): unknown {
   if (request.startsWith('GET /subscribers/milestones')) {
@@ -56,8 +67,8 @@ function answerFor(request: string): unknown {
   }
   if (request === 'GET /members') return { members: [] };
   if (request === 'GET /footprints/events') return { events: [] };
-  if (request.startsWith('GET /videos')) return { videos: [VIDEO] };
-  if (request === 'GET /video-overrides') return { videoOverrides: [] };
+  if (request.startsWith('GET /videos')) return { videos: request.includes('sort=title') ? [OTHER_VIDEO] : [VIDEO] };
+  if (request === 'GET /video-overrides') return { videoOverrides: overrides };
   if (request.startsWith('GET /revisions')) return { revisions: [] };
   if (request === 'GET /publications') return { publications: [] };
 
@@ -67,7 +78,9 @@ function answerFor(request: string): unknown {
 beforeEach(() => {
   requests = [];
   failing = null;
-  hanging = null;
+  holding = null;
+  held = [];
+  overrides = [];
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>(async (input, init) => {
@@ -75,7 +88,10 @@ beforeEach(() => {
 
       requests.push(request);
 
-      if (hanging?.test(request)) return new Promise<Response>(() => {});
+      if (holding?.test(request)) await new Promise<void>((go) => held.push(go));
+      if (request.startsWith('PUT /video-overrides/')) {
+        overrides = [{ videoId: 'vid1', ...JSON.parse(String(init?.body)), updatedAt: '2026-11-29T00:00:00Z' }];
+      }
 
       const failed = failing?.test(request) ?? false;
 
@@ -185,28 +201,86 @@ describe('配信・動画', () => {
     expect(heading('タイトル').attributes('aria-sort')).toBe('ascending');
   });
 
-  test('asks before a sort throws away an override not yet saved', async () => {
-    await wrapper.find('button[aria-label="タイトルの上書き"]').trigger('click');
-    await wrapper.find('input[aria-label="タイトルの上書き"]').setValue('別の題');
+  const titleInput = () => wrapper.find<HTMLInputElement>('input[aria-label="タイトルの上書き"]');
 
-    const asked = vi.fn(() => false);
+  async function typeTitle(text: string): Promise<void> {
+    if (!titleInput().exists()) await wrapper.find('button[aria-label="タイトルの上書き"]').trigger('click');
+    await titleInput().setValue(text);
+  }
 
-    vi.stubGlobal('confirm', asked);
+  test('keeps an override typed while the new order is read', async () => {
+    holding = /sort=/;
+    await press('公開');
+    await typeTitle('並べ替えを待つ間に打った題');
+    await release();
+
+    expect(requests).toContain('GET /videos?sort=publishedAt&dir=asc');
+    expect(titleInput().element.value).toBe('並べ替えを待つ間に打った題');
+  });
+
+  test('keeps the open video open when the new order leaves it off the page', async () => {
+    await typeTitle('打った題');
     await press('タイトル');
 
-    expect(asked).toHaveBeenCalledOnce();
-    expect(requests.some((r) => r.includes('sort='))).toBe(false);
-    expect((wrapper.find('input[aria-label="タイトルの上書き"]').element as HTMLInputElement).value).toBe('別の題');
+    expect(wrapper.findAll('tbody tr').map((tr) => tr.text())).toEqual([expect.stringContaining('雑談')]);
+    expect(wrapper.find('.inspector-head h3').text()).toBe('歌枠');
+    expect(titleInput().element.value).toBe('打った題');
 
-    vi.stubGlobal('confirm', () => true);
-    await press('タイトル');
-    expect(requests).toContain('GET /videos?sort=title&dir=asc');
+    // Another row pressed is opened as before.
+    await wrapper.find('tbody tr').trigger('click');
+    expect(wrapper.find('.inspector-head h3').text()).toBe('雑談');
+  });
+
+  test('keeps an override typed before a search reads the list again', async () => {
+    await typeTitle('打った題');
+    await wrapper.find('input[aria-label="タイトルで絞り込み"]').setValue('歌');
+    await new Promise((go) => setTimeout(go, 350));
+    await flushPromises();
+
+    expect(requests).toContain(`GET /videos?q=${encodeURIComponent('歌')}`);
+    expect(titleInput().element.value).toBe('打った題');
+  });
+
+  test('keeps an override typed before 再読み込み', async () => {
+    failing = /sort=/;
+    await press('公開');
+    failing = null;
+    await typeTitle('打った題');
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '再読み込み')!
+      .trigger('click');
+    await flushPromises();
+
+    expect(titleInput().element.value).toBe('打った題');
+  });
+
+  test('keeps an override typed while a save is on its way, and takes what was saved otherwise', async () => {
+    await typeTitle('送った題');
+    holding = /^PUT /;
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '保存')!
+      .trigger('click');
+    await flushPromises();
+    await typeTitle('送った後に打った題');
+    await release();
+
+    expect(titleInput().element.value).toBe('送った後に打った題');
+
+    await typeTitle('もう一度送った題');
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '保存')!
+      .trigger('click');
+    await flushPromises();
+
+    expect(titleInput().element.value).toBe('もう一度送った題');
   });
 
   test('does not sort while a save is on its way', async () => {
-    hanging = /^PUT /;
-    await wrapper.find('button[aria-label="タイトルの上書き"]').trigger('click');
-    await wrapper.find('input[aria-label="タイトルの上書き"]').setValue('別の題');
+    holding = /^PUT /;
+    await typeTitle('別の題');
     await wrapper
       .findAll('button')
       .find((b) => b.text() === '保存')!

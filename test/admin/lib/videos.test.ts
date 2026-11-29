@@ -4,7 +4,8 @@ import {
   fieldForSaveError,
   overridesNothing,
   toOverrideFormFields,
-  overrideFieldsChanged,
+  fieldsAfterReload,
+  savedOverrideFields,
   TYPE_LABEL,
   videosQuery,
   type VideoOverride,
@@ -89,7 +90,7 @@ describe('videosQuery', () => {
   });
 });
 
-describe('overrideFieldsChanged', () => {
+describe('savedOverrideFields and fieldsAfterReload', () => {
   const override: VideoOverride = {
     videoId: 'vid1',
     title: '上書き後の題',
@@ -98,15 +99,31 @@ describe('overrideFieldsChanged', () => {
     memo: null,
     updatedAt: '2026-09-01T00:00:00Z',
   };
+  const saved = savedOverrideFields(override);
 
-  test('is false for the fields as saved, and for empty fields of a video with no override', () => {
-    expect(overrideFieldsChanged(toOverrideFormFields(override), override)).toBe(false);
-    expect(overrideFieldsChanged(emptyOverrideFields(), null)).toBe(false);
+  test('gives empty fields for a video with no override', () => {
+    expect(savedOverrideFields(null)).toEqual(emptyOverrideFields());
+    expect(saved).toEqual(toOverrideFormFields(override));
   });
 
-  test('is true once a field differs from what is saved', () => {
-    expect(overrideFieldsChanged({ ...toOverrideFormFields(override), title: '別の題' }, override)).toBe(true);
-    expect(overrideFieldsChanged({ ...toOverrideFormFields(override), memo: 'メモ' }, override)).toBe(true);
-    expect(overrideFieldsChanged({ ...emptyOverrideFields(), type: 'video' }, null)).toBe(true);
+  test('takes what was read while the fields are still as they were set', () => {
+    const read = { ...saved, title: '別の画面で保存した題' };
+
+    expect(fieldsAfterReload(saved, saved, read)).toEqual(read);
+  });
+
+  test('keeps fields typed into since they were set', () => {
+    const typed = { ...saved, memo: 'メモ' };
+
+    expect(fieldsAfterReload(typed, saved, savedOverrideFields(null))).toEqual(typed);
+  });
+
+  test('takes what a save stored when nothing was typed after it was sent', () => {
+    const sent = { ...saved, title: '送った題' };
+
+    expect(fieldsAfterReload(sent, sent, { ...sent, title: '送った題（整えた後）' })).toEqual({
+      ...sent,
+      title: '送った題（整えた後）',
+    });
   });
 });

@@ -11,9 +11,9 @@ import {
   AVAILABILITY_LABEL,
   emptyOverrideFields,
   fieldForSaveError,
-  overrideFieldsChanged,
+  fieldsAfterReload,
+  savedOverrideFields,
   overridesNothing,
-  toOverrideFormFields,
   TYPE_LABEL,
   TYPES,
   VIDEO_SORT,
@@ -24,7 +24,6 @@ import {
   type VideoOverride,
   type VideoSortKey,
 } from '../lib/videos';
-import { EDITING_TEXT } from '../lib/editing';
 import { nextSort, type SortState } from '../lib/table-sort';
 import { showToast } from '../lib/toast';
 import { previewOpen } from '../lib/preview';
@@ -58,24 +57,39 @@ const saving = ref(false);
 const errorMessage = ref<string | null>(null);
 const errorField = ref<OverrideFieldKey | null>(null);
 
-const selected = computed(() => videos.value.find((v) => v.videoId === selectedId.value) ?? null);
+// The open video when a sort left it off the page that came back: the panel
+// stays on it rather than moving to another video (#322).
+const heldVideo = ref<CollectedVideo | null>(null);
+const selected = computed(
+  () =>
+    videos.value.find((v) => v.videoId === selectedId.value) ??
+    (heldVideo.value?.videoId === selectedId.value ? heldVideo.value : null),
+);
 const selectedOverride = computed(() =>
   selectedId.value === null ? null : (overrideByVideoId.value.get(selectedId.value) ?? null),
 );
 
-watch(selected, (video) => {
+// What `fields` were last set from: the saved override, or what a save sent.
+let fieldsBase = emptyOverrideFields();
+
+watch(selected, (video, previous) => {
   errorMessage.value = null;
   errorField.value = null;
 
   if (video === null) {
     fields.value = emptyOverrideFields();
+    fieldsBase = emptyOverrideFields();
 
     return;
   }
 
-  const override = overrideByVideoId.value.get(video.videoId);
+  const saved = savedOverrideFields(overrideByVideoId.value.get(video.videoId) ?? null);
 
-  fields.value = override === undefined ? emptyOverrideFields() : toOverrideFormFields(override);
+  // The same video read again keeps what was typed into the panel since. The
+  // panel edits `fields` in place, so `fieldsBase` is a copy of its own.
+  fields.value =
+    video.videoId === previous?.videoId ? fieldsAfterReload(fields.value, fieldsBase, { ...saved }) : { ...saved };
+  fieldsBase = saved;
 });
 
 async function fetchOverrides(): Promise<Map<string, VideoOverride>> {
@@ -90,7 +104,8 @@ async function fetchOverrides(): Promise<Map<string, VideoOverride>> {
 // captures its own generation and only applies a response still on it.
 let loadRequestId = 0;
 
-async function load(order: SortState<VideoSortKey> = requestedSort): Promise<void> {
+/** Reads the list. `keepSelected` keeps the open video open when it is not on the page that comes back. */
+async function load(order: SortState<VideoSortKey> = requestedSort, keepSelected = false): Promise<void> {
   loading.value = true;
   loadError.value = null;
   requestedSort = order;
@@ -110,6 +125,9 @@ async function load(order: SortState<VideoSortKey> = requestedSort): Promise<voi
 
     if (requestId !== loadRequestId) return;
 
+    // Held before the list changes, so the panel never sees its video go.
+    if (keepSelected && selected.value !== null) heldVideo.value = selected.value;
+
     overrideByVideoId.value = overrides;
     videos.value = body.videos;
     sort.value = order;
@@ -117,8 +135,11 @@ async function load(order: SortState<VideoSortKey> = requestedSort): Promise<voi
     if (selectedId.value === null && videos.value.length > 0) {
       selectedId.value = videos.value[0]!.videoId;
     } else if (selectedId.value !== null && !videos.value.some((v) => v.videoId === selectedId.value)) {
-      selectedId.value = videos.value.length > 0 ? videos.value[0]!.videoId : null;
-      detail.value = false;
+      if (!keepSelected || heldVideo.value?.videoId !== selectedId.value) {
+        heldVideo.value = null;
+        selectedId.value = videos.value.length > 0 ? videos.value[0]!.videoId : null;
+        detail.value = false;
+      }
     }
   } catch (error) {
     if (requestId !== loadRequestId) return;
@@ -131,6 +152,7 @@ async function load(order: SortState<VideoSortKey> = requestedSort): Promise<voi
 }
 
 function selectRow(videoId: string): void {
+  heldVideo.value = null;
   selectedId.value = videoId;
   detail.value = true;
 }
@@ -154,6 +176,11 @@ async function save(): Promise<void> {
   errorMessage.value = null;
   errorField.value = null;
 
+  // What is sent: a field typed into after this is kept when the list is read again.
+  const before = fieldsBase;
+
+  fieldsBase = { ...fields.value };
+
   try {
     if (overridesNothing(fields.value)) {
       if (overrideByVideoId.value.has(selectedId.value)) {
@@ -165,8 +192,9 @@ async function save(): Promise<void> {
       showToast('保存しました');
     }
 
-    await load();
+    await load(requestedSort, true);
   } catch (error) {
+    fieldsBase = before;
     if (error instanceof AdminApiError) {
       errorMessage.value = error.message;
       errorField.value = fieldForSaveError(errorDetail(error));
@@ -183,11 +211,16 @@ async function removeOverride(): Promise<void> {
 
   saving.value = true;
 
+  const before = fieldsBase;
+
+  fieldsBase = { ...fields.value };
+
   try {
     await deleteJson(`/video-overrides/${encodeURIComponent(selectedId.value)}`);
-    await load();
+    await load(requestedSort, true);
     showToast('上書きを削除しました');
   } catch (error) {
+    fieldsBase = before;
     errorMessage.value = error instanceof AdminApiError ? error.message : String(error);
   } finally {
     saving.value = false;
@@ -201,15 +234,13 @@ watch(q, () => {
   searchTimer = setTimeout(() => load(), 300);
 });
 
-// Reading the list again puts the open video's saved override back into the
-// panel, whether or not the video is on the page that comes back.
+// The open video stays open, and what was typed into it stays, whichever
+// page the new order brings. Not while a save is on its way: its own read
+// of the list would be dropped for the sort's.
 function sortBy(key: VideoSortKey): void {
   if (saving.value) return;
-  if (overrideFieldsChanged(fields.value, selectedOverride.value) && !window.confirm(EDITING_TEXT.confirmDiscard)) {
-    return;
-  }
 
-  void load(nextSort(requestedSort, key));
+  void load(nextSort(requestedSort, key), true);
 }
 
 onMounted(() => load());

@@ -51,11 +51,28 @@ export function overridesNothing(fields: OverrideFormFields): boolean {
   return fields.title === null && fields.type === null && fields.availability === null;
 }
 
-/** Whether the panel's fields differ from `override` as saved, or from no override at all when there is none. */
-export function overrideFieldsChanged(fields: OverrideFormFields, override: VideoOverride | null): boolean {
-  const saved = override === null ? emptyOverrideFields() : toOverrideFormFields(override);
+/** The fields `override` gives the panel: empty for a video with no override. */
+export function savedOverrideFields(override: VideoOverride | null): OverrideFormFields {
+  return override === null ? emptyOverrideFields() : toOverrideFormFields(override);
+}
 
-  return (Object.keys(saved) as (keyof OverrideFormFields)[]).some((key) => fields[key] !== saved[key]);
+function sameFields(a: OverrideFormFields, b: OverrideFormFields): boolean {
+  return (Object.keys(a) as (keyof OverrideFormFields)[]).every((key) => a[key] === b[key]);
+}
+
+/**
+ * The panel's fields after the open video is read again (#322): a sort, a
+ * search, a reload or a save. `base` is what the fields were set from - the
+ * saved override, or what a save sent. Fields still as `base` take what was
+ * read; fields typed into since are kept, so reading the list again never
+ * throws away an edit.
+ */
+export function fieldsAfterReload(
+  fields: OverrideFormFields,
+  base: OverrideFormFields,
+  saved: OverrideFormFields,
+): OverrideFormFields {
+  return sameFields(fields, base) ? saved : fields;
 }
 
 export const TYPE_LABEL: Readonly<Record<string, string>> = { video: '動画', streaming: '配信', shorts: 'ショート' };
