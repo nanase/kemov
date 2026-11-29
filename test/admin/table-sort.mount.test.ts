@@ -55,8 +55,10 @@ const VIDEO = {
   availability: 'public',
   hasOverride: false,
 };
-// The only video on the first page of the list sorted by title.
+// The only video on the first page of the list sorted by title, and of a search for 雑.
 const OTHER_VIDEO = { ...VIDEO, videoId: 'vid2', title: '雑談' };
+// What GET /videos answers in place of its usual page, when set.
+let page: unknown[] | null;
 
 function answerFor(request: string): unknown {
   if (request.startsWith('GET /subscribers/milestones')) {
@@ -67,7 +69,11 @@ function answerFor(request: string): unknown {
   }
   if (request === 'GET /members') return { members: [] };
   if (request === 'GET /footprints/events') return { events: [] };
-  if (request.startsWith('GET /videos')) return { videos: request.includes('sort=title') ? [OTHER_VIDEO] : [VIDEO] };
+  if (request.startsWith('GET /videos')) {
+    const other = request.includes('sort=title') || request.includes(`q=${encodeURIComponent('雑')}`);
+
+    return { videos: page ?? (other ? [OTHER_VIDEO] : [VIDEO]) };
+  }
   if (request === 'GET /video-overrides') return { videoOverrides: overrides };
   if (request.startsWith('GET /revisions')) return { revisions: [] };
   if (request === 'GET /publications') return { publications: [] };
@@ -81,6 +87,7 @@ beforeEach(() => {
   holding = null;
   held = [];
   overrides = [];
+  page = null;
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>(async (input, init) => {
@@ -89,6 +96,7 @@ beforeEach(() => {
       requests.push(request);
 
       if (holding?.test(request)) await new Promise<void>((go) => held.push(go));
+      if (request.startsWith('DELETE /video-overrides/')) overrides = [];
       if (request.startsWith('PUT /video-overrides/')) {
         // The worker trims the title it stores, as a save can store other than what was sent.
         const sent = JSON.parse(String(init?.body)) as { title: string | null };
@@ -361,6 +369,104 @@ describe('配信・動画', () => {
 
     expect(wrapper.find('.inspector-head h3').text()).toBe('送った題');
     expect(titleInput().element.value).toBe('送った題');
+  });
+
+  // Every way the panel's fields are set, by whether the open video is in the
+  // list read again: the rest are above. A search or 再読み込み that leaves it
+  // out opens the first row, as before #322.
+  test.each([
+    [
+      'a search',
+      async () => {
+        await wrapper.find('input[aria-label="タイトルで絞り込み"]').setValue('雑');
+        await new Promise((go) => setTimeout(go, 350));
+        await flushPromises();
+      },
+    ],
+    [
+      '再読み込み',
+      async () => {
+        failing = /sort=/;
+        await press('公開');
+        failing = null;
+        page = [OTHER_VIDEO];
+        await wrapper
+          .findAll('button')
+          .find((b) => b.text() === '再読み込み')!
+          .trigger('click');
+        await flushPromises();
+      },
+    ],
+  ])('opens the first row when %s leaves the open video out', async (_, readAgain) => {
+    await typeTitle('打った題');
+    await readAgain();
+
+    expect(wrapper.find('.inspector-head h3').text()).toBe('雑談');
+    expect(titleInput().exists()).toBe(false);
+  });
+
+  const withOverride = (): void => {
+    overrides = [
+      {
+        videoId: 'vid1',
+        title: '既存の題',
+        type: null,
+        availability: null,
+        memo: null,
+        updatedAt: '2026-11-29T00:00:00Z',
+      },
+    ];
+  };
+  const button = (text: string) => wrapper.findAll('button').find((b) => b.text() === text)!;
+
+  test.each([
+    ['in the list', () => press('公開')],
+    ['the sort left off the page', () => press('タイトル')],
+  ])('empties the fields once the override is deleted, for an open video %s', async (_, readOverride) => {
+    withOverride();
+    await readOverride();
+    expect(titleInput().element.value).toBe('既存の題');
+
+    await button('上書きを削除').trigger('click');
+    await flushPromises();
+
+    expect(requests).toContain('DELETE /video-overrides/vid1');
+    expect(wrapper.find('.inspector-head h3').text()).toBe('歌枠');
+    expect(titleInput().exists()).toBe(false);
+  });
+
+  test.each([
+    ['in the list', () => press('公開')],
+    ['the sort left off the page', () => press('タイトル')],
+  ])('empties the fields once a save turns every override off, for an open video %s', async (_, readOverride) => {
+    withOverride();
+    await readOverride();
+    await wrapper.find('button[aria-label="タイトルの上書き"]').trigger('click');
+    await button('保存').trigger('click');
+    await flushPromises();
+
+    expect(requests).toContain('DELETE /video-overrides/vid1');
+    expect(wrapper.find('.inspector-head h3').text()).toBe('歌枠');
+    expect(titleInput().exists()).toBe(false);
+  });
+
+  test('sets the fields from the saved override of another row pressed', async () => {
+    overrides = [
+      {
+        videoId: 'vid2',
+        title: 'vid2 の上書き',
+        type: null,
+        availability: null,
+        memo: 'メモ',
+        updatedAt: '2026-11-29T00:00:00Z',
+      },
+    ];
+    await typeTitle('打った題');
+    await press('タイトル');
+    await wrapper.find('tbody tr').trigger('click');
+
+    expect(titleInput().element.value).toBe('vid2 の上書き');
+    expect(wrapper.find<HTMLTextAreaElement>('#f-memo').element.value).toBe('メモ');
   });
 
   test('does not sort while a save is on its way', async () => {
