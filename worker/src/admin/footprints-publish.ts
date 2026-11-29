@@ -172,7 +172,7 @@ async function isOutdated(
   latest: readonly LatestRevisionRow[],
   whitelist: readonly string[],
 ): Promise<boolean> {
-  const built = JSON.stringify(footprintsEvents(liveBodies(latest, null), whitelist));
+  const built = JSON.stringify(footprintsEvents(liveBodies(latest, []), whitelist));
   const object = await env.PUBLIC_DATA.get(OBJECT_KEY);
 
   if (object === null) return built !== '[]';
@@ -221,8 +221,8 @@ function footprintsTarget(whitelist: readonly string[]): PublishTarget {
     objectKey: OBJECT_KEY,
     table: 'footprints_event',
     keyColumn: 'event_id',
-    buildJson(_env: Env, now: Date, latest: readonly LatestRevisionRow[], change: RevisionChange | null): string {
-      return footprintsJson(now, liveBodies(latest, change), whitelist);
+    buildJson(_env: Env, now: Date, latest: readonly LatestRevisionRow[], changes: readonly RevisionChange[]): string {
+      return footprintsJson(now, liveBodies(latest, changes), whitelist);
     },
   };
 }
@@ -729,7 +729,7 @@ export async function publishFootprintsNow(env: Env, now: Date): Promise<Respons
   return jsonResponse({
     published: true,
     publicationId: outcome.publicationId,
-    eventCount: liveBodies(outcome.latest, null).length,
+    eventCount: liveBodies(outcome.latest, []).length,
     byteLength: outcome.byteLength,
   });
 }

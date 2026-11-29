@@ -42,7 +42,7 @@ import {
   isBehind,
   latestRevisions,
   liveBodiesOf,
-  loggedRevisions,
+  loggedRevisionsOf,
   publishChange,
   republish,
   type LatestRevisionRow,
@@ -271,8 +271,8 @@ function genetTarget(entity: 'genet_stream' | 'genet_tune', table: string, keyCo
     objectKey: GENET_MUSIC_OBJECT_KEY,
     table,
     keyColumn,
-    async buildJson(env, now, latest, change) {
-      return await musicJson(env, now, musicData(latest, change === null ? [] : loggedRevisions(target, change)));
+    async buildJson(env, now, latest, changes) {
+      return await musicJson(env, now, musicData(latest, loggedRevisionsOf(target, changes)));
     },
   };
 

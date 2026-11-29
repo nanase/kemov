@@ -4,6 +4,7 @@ import {
   liveBodies,
   liveBodiesOf,
   loggedRevisions,
+  loggedRevisionsOf,
   publishChange,
   isBehind,
   REBUILD_LIMIT,
@@ -33,10 +34,10 @@ const TARGET: PublishTarget = {
   objectKey: OBJECT_KEY,
   table: 'footprints_event',
   keyColumn: 'event_id',
-  buildJson: (_env, now, latest, change) =>
+  buildJson: (_env, now, latest, changes) =>
     JSON.stringify({
       at: now.toISOString(),
-      events: liveBodies(latest, change)
+      events: liveBodies(latest, changes)
         .map((body) => body.event_id as number)
         .sort((a, b) => a - b),
     }),
@@ -703,22 +704,22 @@ describe('liveBodies', () => {
   ];
 
   test('puts a publish body in place of what its key had', () => {
-    expect(liveBodies(latest, { key: '1', action: 'publish', body: { id: 1, v: 'new' } })).toEqual([
+    expect(liveBodies(latest, [{ key: '1', action: 'publish', body: { id: 1, v: 'new' } }])).toEqual([
       { id: 3 },
       { id: 1, v: 'new' },
     ]);
   });
 
   test('leaves a withdrawn key out, and keeps every other live one', () => {
-    expect(liveBodies(latest, { key: '3', action: 'withdraw', body: null })).toEqual([{ id: 1, v: 'old' }]);
+    expect(liveBodies(latest, [{ key: '3', action: 'withdraw', body: null }])).toEqual([{ id: 1, v: 'old' }]);
   });
 
   test('adds a key that had no revision yet', () => {
-    expect(liveBodies(latest, { key: '4', action: 'publish', body: { id: 4 } })).toHaveLength(3);
+    expect(liveBodies(latest, [{ key: '4', action: 'publish', body: { id: 4 } }])).toHaveLength(3);
   });
 
   test('is every live body as recorded when there is no change', () => {
-    expect(liveBodies(latest, null)).toEqual([{ id: 1, v: 'old' }, { id: 3 }]);
+    expect(liveBodies(latest, [])).toEqual([{ id: 1, v: 'old' }, { id: 3 }]);
   });
 });
 
@@ -789,8 +790,8 @@ describe('loggedRevisions', () => {
 const MIXED: PublishTarget = {
   ...TARGET,
   alsoBuiltFrom: ['subscriber_milestone'],
-  buildJson: (_env, now, latest, change) => {
-    const logged = change === null ? [] : loggedRevisions(MIXED, change);
+  buildJson: (_env, now, latest, changes) => {
+    const logged = loggedRevisionsOf(MIXED, changes);
     const ids = (entity: 'footprints_event' | 'subscriber_milestone', key: string) =>
       liveBodiesOf(latest, entity, logged)
         .map((body) => body[key] as number)

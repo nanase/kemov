@@ -297,20 +297,20 @@ function publicEntryOf(body: PublishedBody, live: ReadonlyMap<number, LiveEvent>
 }
 
 /** The `publish` bodies the public JSON is built from: the milestones' rows among `latest`, with `change` applied. */
-function liveMilestoneBodies(latest: readonly LatestRevisionRow[], change: RevisionChange | null): PublishedBody[] {
+function liveMilestoneBodies(latest: readonly LatestRevisionRow[], changes: readonly RevisionChange[]): PublishedBody[] {
   return liveBodies(
     latest.filter((row) => row.entity === 'subscriber_milestone'),
-    change,
+    changes,
   ) as unknown as PublishedBody[];
 }
 
-/** The milestones of the public JSON, built from `latest` with `change` applied, by date reached and then by id. */
+/** The milestones of the public JSON, built from `latest` with `changes` applied, by date reached and then by id. */
 async function publicMilestones(
   env: Env,
   latest: readonly LatestRevisionRow[],
-  change: RevisionChange | null,
+  changes: readonly RevisionChange[],
 ): Promise<PublicMilestone[]> {
-  const bodies = liveMilestoneBodies(latest, change);
+  const bodies = liveMilestoneBodies(latest, changes);
   const live = await liveEvents(env, linkedEventIds(bodies));
   const milestones = bodies.map((body) => publicEntryOf(body, live));
 
@@ -350,12 +350,12 @@ export const MILESTONES_TARGET: PublishTarget = {
     env: Env,
     now: Date,
     latest: readonly LatestRevisionRow[],
-    change: RevisionChange | null,
+    changes: readonly RevisionChange[],
   ): Promise<string> {
     return JSON.stringify({
       published_at: formatTimestamp(now),
       shape_version: SUBSCRIBER_MILESTONES_SHAPE_VERSION,
-      milestones: await publicMilestones(env, latest, change),
+      milestones: await publicMilestones(env, latest, changes),
     });
   },
 };
@@ -731,7 +731,7 @@ async function publishState(env: Env) {
     isBehind(env, MILESTONES_TARGET.target),
   ]);
 
-  const live = await liveEvents(env, linkedEventIds(liveMilestoneBodies(own, null)));
+  const live = await liveEvents(env, linkedEventIds(liveMilestoneBodies(own, [])));
   const pending = own
     .filter((row) => row.revision_id > lastRevisionId)
     .map((row) => ({ milestoneId: Number(row.entity_key), latestAction: row.action }));
@@ -848,7 +848,7 @@ export async function publishSubscriberMilestonesNow(env: Env, now: Date): Promi
   return jsonResponse({
     published: true,
     publicationId: outcome.publicationId,
-    milestoneCount: liveMilestoneBodies(outcome.latest, null).length,
+    milestoneCount: liveMilestoneBodies(outcome.latest, []).length,
     byteLength: outcome.byteLength,
   });
 }
@@ -866,7 +866,7 @@ export async function publishSubscriberMilestonesNow(env: Env, now: Date): Promi
 export async function republishMilestonesForEvents(env: Env, now: Date): Promise<void> {
   try {
     const [own, stored] = await Promise.all([latestRevisions(env, 'subscriber_milestone'), storedJson(env)]);
-    const bodies = liveMilestoneBodies(own, null);
+    const bodies = liveMilestoneBodies(own, []);
     const live = await liveEvents(env, linkedEventIds(bodies));
     const linked = new Map(bodies.map((body) => [body.milestone_id, body.event_id]));
 
