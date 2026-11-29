@@ -112,10 +112,15 @@ describe('savedOverrideFields and fieldsAfterReload', () => {
     expect(fieldsAfterReload(saved, saved, read)).toEqual(read);
   });
 
-  test('keeps fields typed into since they were set', () => {
+  test('keeps a field typed into since it was set, and takes what was read for the rest', () => {
     const typed = { ...saved, memo: 'メモ' };
+    const read = { ...saved, title: '別の画面で保存した題', availability: 'private' };
 
-    expect(fieldsAfterReload(typed, saved, savedOverrideFields(null))).toEqual(typed);
+    expect(fieldsAfterReload(typed, saved, read)).toEqual({ ...read, memo: 'メモ' });
+    expect(fieldsAfterReload(typed, saved, savedOverrideFields(null))).toEqual({
+      ...emptyOverrideFields(),
+      memo: 'メモ',
+    });
   });
 
   test('takes what a save stored when nothing was typed after it was sent', () => {

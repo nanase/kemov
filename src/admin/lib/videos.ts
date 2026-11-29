@@ -56,23 +56,21 @@ export function savedOverrideFields(override: VideoOverride | null): OverrideFor
   return override === null ? emptyOverrideFields() : toOverrideFormFields(override);
 }
 
-function sameFields(a: OverrideFormFields, b: OverrideFormFields): boolean {
-  return (Object.keys(a) as (keyof OverrideFormFields)[]).every((key) => a[key] === b[key]);
-}
-
 /**
  * The panel's fields after the open video is read again (#322): a sort, a
  * search, a reload or a save. `base` is what the fields were set from - the
- * saved override, or what a save sent. Fields still as `base` take what was
- * read; fields typed into since are kept, so reading the list again never
- * throws away an edit.
+ * saved override, or what a save sent. Field by field: one still as `base`
+ * takes what was read, so a change saved on another screen shows; one typed
+ * into since is kept, so reading the list again never throws away an edit.
  */
 export function fieldsAfterReload(
   fields: OverrideFormFields,
   base: OverrideFormFields,
   saved: OverrideFormFields,
 ): OverrideFormFields {
-  return sameFields(fields, base) ? saved : fields;
+  const pick = (key: keyof OverrideFormFields): string | null => (fields[key] === base[key] ? saved[key] : fields[key]);
+
+  return { title: pick('title'), type: pick('type'), availability: pick('availability'), memo: pick('memo') };
 }
 
 export const TYPE_LABEL: Readonly<Record<string, string>> = { video: '動画', streaming: '配信', shorts: 'ショート' };

@@ -90,7 +90,12 @@ beforeEach(() => {
 
       if (holding?.test(request)) await new Promise<void>((go) => held.push(go));
       if (request.startsWith('PUT /video-overrides/')) {
-        overrides = [{ videoId: 'vid1', ...JSON.parse(String(init?.body)), updatedAt: '2026-11-29T00:00:00Z' }];
+        // The worker trims the title it stores, as a save can store other than what was sent.
+        const sent = JSON.parse(String(init?.body)) as { title: string | null };
+
+        overrides = [
+          { videoId: 'vid1', ...sent, title: sent.title?.trim() ?? null, updatedAt: '2026-11-29T00:00:00Z' },
+        ];
       }
 
       const failed = failing?.test(request) ?? false;
@@ -278,6 +283,71 @@ describe('配信・動画', () => {
     expect(titleInput().element.value).toBe('もう一度送った題');
   });
 
+  // Field by field: the memo typed into is kept, and the title another screen saved meanwhile is shown.
+  const memo = () => wrapper.find<HTMLTextAreaElement>('#f-memo');
+  const savedElsewhere = (): void => {
+    overrides = [
+      {
+        videoId: 'vid1',
+        title: '別の画面の題',
+        type: null,
+        availability: null,
+        memo: null,
+        updatedAt: '2026-11-29T00:00:00Z',
+      },
+    ];
+  };
+
+  test.each([
+    ['a sort', () => press('公開')],
+    [
+      'a search',
+      async () => {
+        await wrapper.find('input[aria-label="タイトルで絞り込み"]').setValue('歌');
+        await new Promise((go) => setTimeout(go, 350));
+        await flushPromises();
+      },
+    ],
+  ])('takes a field saved elsewhere and keeps the one typed into, after %s', async (_, readAgain) => {
+    await memo().setValue('打ったメモ');
+    savedElsewhere();
+    await readAgain();
+
+    expect(memo().element.value).toBe('打ったメモ');
+    expect(titleInput().element.value).toBe('別の画面の題');
+  });
+
+  test('takes a field saved elsewhere and keeps the one typed into, after 再読み込み', async () => {
+    failing = /sort=/;
+    await press('公開');
+    failing = null;
+    await memo().setValue('打ったメモ');
+    savedElsewhere();
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '再読み込み')!
+      .trigger('click');
+    await flushPromises();
+
+    expect(memo().element.value).toBe('打ったメモ');
+    expect(titleInput().element.value).toBe('別の画面の題');
+  });
+
+  test('takes what a save stored for the fields sent, and keeps one typed into after it was sent', async () => {
+    await typeTitle(' 送った題 ');
+    holding = /^PUT /;
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '保存')!
+      .trigger('click');
+    await flushPromises();
+    await memo().setValue('送った後に打ったメモ');
+    await release();
+
+    expect(titleInput().element.value).toBe('送った題');
+    expect(memo().element.value).toBe('送った後に打ったメモ');
+  });
+
   test('does not sort while a save is on its way', async () => {
     holding = /^PUT /;
     await typeTitle('別の題');
@@ -301,6 +371,19 @@ describe('版の履歴', () => {
 
     await press('entity');
     expect(requests).toContain('GET /revisions?sort=entity&dir=desc');
+  });
+
+  test('names the date newest first once the heading is pressed, though the history starts in that order', async () => {
+    wrapper = await mountPage(HistoryPage);
+    await flushPromises();
+
+    expect(requests).toContain('GET /revisions');
+    await press('日時 (JST)');
+    await press('日時 (JST)');
+
+    expect(requests).toContain('GET /revisions?sort=createdAt&dir=asc');
+    expect(requests).toContain('GET /revisions?sort=createdAt&dir=desc');
+    expect(heading('日時 (JST)').attributes('aria-sort')).toBe('descending');
   });
 
   test('keeps the heading on the order shown when the new order cannot be read', async () => {
