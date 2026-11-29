@@ -19,7 +19,32 @@ export const ANNOUNCERS: readonly { value: string; label: string }[] = [
   { value: 'member', label: '本人' },
   { value: 'official', label: '公式' },
   { value: 'listener', label: 'リスナー' },
+  { value: 'channel_page', label: 'リスナー（チャンネルで確認）' },
 ];
+
+/**
+ * The date precision a milestone `announcedBy` announced is held to, or null
+ * when either may be chosen. A count a listener read off the channel page is
+ * known to the day (#318), as the worker and the table's CHECK require.
+ */
+export function precisionFixedBy(announcedBy: string): 'day' | null {
+  return announcedBy === 'channel_page' ? 'day' : null;
+}
+
+/** `announced_by` as the public JSON says it, as the worker's `publicAnnouncerOf` has it: a count read off the channel page is published as a listener's (#318). */
+export function publicAnnouncerOf(announcedBy: string): string {
+  return announcedBy === 'channel_page' ? 'listener' : announcedBy;
+}
+
+/** Whether a milestone `announcedBy` announced is published without its source URLs, as the worker's `keepsSourcesPrivate` has it. */
+export function keepsSourcesPrivate(announcedBy: string): boolean {
+  return announcedBy === 'listener' || announcedBy === 'channel_page';
+}
+
+/** Whether a milestone `announcedBy` announced is published with no source at all (#318), as the worker's `judgeSources` has it. */
+export function needsNoSource(announcedBy: string): boolean {
+  return announcedBy === 'channel_page';
+}
 
 export function announcerLabel(announcedBy: string): string {
   return ANNOUNCERS.find((a) => a.value === announcedBy)?.label ?? announcedBy;

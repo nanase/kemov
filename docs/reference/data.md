@@ -109,11 +109,12 @@ erDiagram
   }
 ```
 
-`subscriber_milestone` は、メンバー本人・公式・リスナーが公表した登録者数を、人が出典つきで記録する表です（#225）。`channel_snapshot` は 30 日しか持てないので、長い推移はこちらで持ちます。
+`subscriber_milestone` は、メンバー本人・公式・リスナーが公表した登録者数を、人が出典つきで記録する表です（#225）。リスナーが YouTube のチャンネルのページで確かめた人数は、出典が無くても記録します（#318）。`channel_snapshot` は 30 日しか持てないので、長い推移はこちらで持ちます。
 
 - `reached_date` は、その人数に達した日（または月）。記念配信の日ではない
 - `subscriber_count` は下限として読む。その日には少なくともその人数に達していた
-- `announced_by` は、誰が公表したか（`member`・`official`・`listener`）
+- `announced_by` は、誰が公表したか（`member`・`official`・`listener`・`channel_page`）
+  - `channel_page` は、リスナーが YouTube のチャンネルのページで確かめた人数（#318）。日付の精度は `day` に限る
 - `event_id` は、記念配信などのあしあとの出来事。つながなくてもよい
 
 日付も人数も、YouTube API の値からは作りません（#222）。

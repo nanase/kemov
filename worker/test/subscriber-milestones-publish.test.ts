@@ -332,6 +332,36 @@ describe('publishMilestone', () => {
     expect((await revisionRows())[0]!.body).toContain('x.com/listener');
   });
 
+  // #318: a count a listener read off the channel page needs no source.
+  test('accepts a count read off the channel page with no source at all, and publishes it as a listener post', async () => {
+    await createPublished({ announcedBy: 'channel_page', sources: [] });
+
+    expect(await storedMilestones()).toEqual([expect.objectContaining({ announced_by: 'listener', sources: [] })]);
+    expect(JSON.stringify(await storedJson())).not.toContain('channel_page');
+    // The revision keeps what it was.
+    expect((await revisionRows())[0]!.body).toContain('channel_page');
+  });
+
+  test('leaves the URL of a count read off the channel page out of the JSON, and keeps it in the revision', async () => {
+    await createPublished({
+      announcedBy: 'channel_page',
+      sources: [{ url: 'https://x.com/listener/status/9', title: null }],
+    });
+
+    expect(await storedMilestones()).toEqual([expect.objectContaining({ announced_by: 'listener', sources: [] })]);
+    expect(JSON.stringify(await storedJson())).not.toContain('x.com/listener');
+    expect((await revisionRows())[0]!.body).toContain('x.com/listener');
+  });
+
+  test('saves a published count read off the channel page with no source', async () => {
+    const overrides = { announcedBy: 'channel_page', sources: [] };
+    const milestoneId = await createPublished(overrides);
+    const next = body({ ...overrides, subscriberCount: 21000, version: await versionOf(milestoneId) });
+
+    expect((await saveMilestone(env, milestoneId, next, NOW)).status).toEqual(200);
+    expect(await storedMilestones()).toEqual([expect.objectContaining({ subscriber_count: 21000 })]);
+  });
+
   // #225: the member's own stream is a source by itself, like a whitelisted one.
   test.each([
     'https://www.youtube.com/watch?v=abcdefghijk&t=10s',
@@ -746,6 +776,10 @@ describe('checkSources', () => {
       true,
     );
     expect((await check({ announcedBy: 'listener', urls: [] })).body.enough).toBe(false);
+  });
+
+  test('is enough with no source at all for a count read off the channel page', async () => {
+    expect((await check({ announcedBy: 'channel_page', urls: [] })).body.enough).toBe(true);
   });
 
   test('does not let a URL a save would refuse make the next one on its host look like a second', async () => {
@@ -1409,6 +1443,16 @@ describe('publishMilestonesInBulk (#321)', () => {
     expect(await readRow(short)).toMatchObject({ status: 'draft' });
     expect(await versionOf(short)).toEqual(versionBefore);
     expect((await storedMilestones()).map((m) => m.milestone_id)).toEqual([first, last]);
+  });
+
+  test('publishes a count read off the channel page with no source', async () => {
+    const milestoneId = await create({ announcedBy: 'channel_page', sources: [] });
+
+    const { answer } = await bulk([milestoneId]);
+
+    expect(answer.rows).toEqual([{ key: milestoneId, result: 'published' }]);
+    expect(await storedMilestones()).toEqual([expect.objectContaining({ announced_by: 'listener', sources: [] })]);
+    expect(JSON.stringify(await storedJson())).not.toContain('channel_page');
   });
 
   test('counts a row already published, and sends nothing for it', async () => {
