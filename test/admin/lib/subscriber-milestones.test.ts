@@ -9,6 +9,10 @@ import {
   linkableEvents,
   milestonesQuery,
   milestoneTitle,
+  keepsSourcesPrivate,
+  needsNoSource,
+  publicAnnouncerOf,
+  precisionFixedBy,
   toFormFields,
   toRequestBody,
   type SubscriberMilestone,
@@ -31,8 +35,33 @@ const MILESTONE: SubscriberMilestone = {
 };
 
 describe('ANNOUNCERS', () => {
-  test('has the three values worker/src/admin/subscriber-milestones.ts accepts, in its order', () => {
-    expect(ANNOUNCERS.map((a) => a.value)).toEqual(['member', 'official', 'listener']);
+  test('has the values worker/src/admin/subscriber-milestones.ts accepts, in its order', () => {
+    expect(ANNOUNCERS.map((a) => a.value)).toEqual(['member', 'official', 'listener', 'channel_page']);
+  });
+
+  // #318: the owner's name for it on the admin site.
+  test('names a count read off the channel page as the listener who read it', () => {
+    expect(announcerLabel('channel_page')).toEqual('リスナー（チャンネルで確認）');
+  });
+
+  test('holds only a count read off the channel page to the day, and lets only it go without a source', () => {
+    expect(ANNOUNCERS.map((a) => [a.value, precisionFixedBy(a.value), needsNoSource(a.value)])).toEqual([
+      ['member', null, false],
+      ['official', null, false],
+      ['listener', null, false],
+      ['channel_page', 'day', true],
+    ]);
+  });
+
+  test('publishes a count read off the channel page as a listener post, and every other as it is', () => {
+    expect(ANNOUNCERS.map((a) => publicAnnouncerOf(a.value))).toEqual(['member', 'official', 'listener', 'listener']);
+  });
+
+  test('keeps the source URLs of a listener post and a count read off the channel page off the public site', () => {
+    expect(ANNOUNCERS.filter((a) => keepsSourcesPrivate(a.value)).map((a) => a.value)).toEqual([
+      'listener',
+      'channel_page',
+    ]);
   });
 
   test('announcerLabel falls back to the raw value for an unknown one', () => {

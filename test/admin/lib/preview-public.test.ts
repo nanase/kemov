@@ -97,6 +97,12 @@ describe('publicMilestoneOf', () => {
     expect(readout.ok && readout.value.sources).toEqual([]);
   });
 
+  test('a count read off the channel page is published as a listener post, without its sources', () => {
+    const readout = publicMilestoneOf(milestoneFields({ announcedBy: 'channel_page' }), 7, null);
+
+    expect(readout.ok && readout.value).toMatchObject({ announcedBy: 'listener', sources: [] });
+  });
+
   test('the linked event is carried by its title', () => {
     const event = { eventId: 40, title: '登録者 2 万人', startDate: '2024-01-30' };
     const readout = publicMilestoneOf(milestoneFields({ eventId: 40 }), 7, event);

@@ -25,6 +25,8 @@ import {
   announcerLabel,
   emptyFormFields,
   formatCount,
+  needsNoSource,
+  precisionFixedBy,
   toFormFields,
   toRequestBody,
   type MilestoneFieldKey,
@@ -100,6 +102,13 @@ const invalidFields = ref<readonly MilestoneFieldKey[]>([]);
 const clashes = ref<readonly (keyof MilestoneFormFields)[]>([]);
 /** What the last request sent, when it saved it (`sentFieldsSaved`): the read after it follows the row as the worker saved it (`fieldsAfterSave`). */
 let savedSent: MilestoneFormFields | null = null;
+/**
+ * 日付の精度 as it was before an announcer that holds the date to the day
+ * was chosen, given back when another one is chosen again (#318). It belongs
+ * to the fields as typed: fields put in place whole forget it, but for a read
+ * that keeps that announcer.
+ */
+let precisionBeforeFixed: string | null = null;
 
 /** Against the saved row, or a new milestone's blank fields: anything typed into a new one is unsaved. */
 const dirty = computed(() => !sameFields(fields.value, initialFields()));
@@ -110,6 +119,7 @@ useUnsavedGuard(
     // What was thrown away was typed over the row as shown, not over a save
     // the next read would answer (`savedSent`).
     savedSent = null;
+    precisionBeforeFixed = null;
     fields.value = initialFields();
   },
 );
@@ -125,6 +135,7 @@ watch(
   (after, before) => {
     if (after === null || before === null || after.milestoneId !== before.milestoneId) {
       savedSent = null;
+      precisionBeforeFixed = null;
       fields.value = initialFields();
       clashes.value = [];
 
@@ -137,6 +148,34 @@ watch(
 
     fields.value = reloaded.fields;
     clashes.value = reloaded.clashes;
+  },
+);
+
+// Choosing an announcer that holds the date to the day sets it so, and the
+// month cannot then be chosen (the template disables it). Watched with the
+// precision too: a refetch can bring another screen's month in under the
+// announcer typed here. Choosing another announcer again gives back the
+// precision it had before, so that its date still fits it.
+const fixedPrecision = computed(() => precisionFixedBy(fields.value.announcedBy));
+
+// A read that no longer holds the announcer chosen here is not this choice's
+// to undo; one that keeps it keeps what choosing another announcer gives
+// back. Discarding and another row forget it where they put their fields in
+// place. Before the watch below, so that it runs first.
+watch(fields, () => {
+  if (fixedPrecision.value === null) precisionBeforeFixed = null;
+});
+
+watch(
+  () => [fixedPrecision.value, fields.value.datePrecision] as const,
+  ([fixed, precision], [fixedBefore]) => {
+    if (fixed !== null && precision !== fixed) {
+      if (fixedBefore === null) precisionBeforeFixed = precision;
+      fields.value.datePrecision = fixed;
+    } else if (fixed === null && fixedBefore !== null && precisionBeforeFixed !== null) {
+      fields.value.datePrecision = precisionBeforeFixed;
+      precisionBeforeFixed = null;
+    }
   },
 );
 
@@ -218,9 +257,9 @@ async function checkSources(body: string): Promise<void> {
   const generation = ++checkGeneration;
   const sent = JSON.parse(body) as ReturnType<typeof sourceCheckBody>;
 
-  // Nothing to ask about: no source is never enough.
+  // Nothing to ask about: no source is enough only where none is needed.
   if (sent.urls.length === 0) {
-    judgement.value = { marks: [], enough: false };
+    judgement.value = { marks: [], enough: needsNoSource(sent.announcedBy) };
     return;
   }
 
@@ -447,34 +486,34 @@ const previewEvent = computed(() => {
               @change="choosePrecision(($event.target as HTMLSelectElement).value)"
             >
               <option value="day">年月日</option>
-              <option value="month">年月</option>
+              <option value="month" :disabled="fixedPrecision === 'day'">年月</option>
             </select>
           </div>
         </div>
 
-        <div class="row2">
-          <div class="field">
-            <label for="m-count">登録者数</label>
-            <input
-              id="m-count"
-              v-model="fields.subscriberCount"
-              type="text"
-              inputmode="numeric"
-              :aria-invalid="invalid('subscriberCount')"
-              :aria-describedby="reasonIds('subscriberCount')"
-            />
-          </div>
-          <div class="field">
-            <label for="m-by">公表者</label>
-            <select
-              id="m-by"
-              v-model="fields.announcedBy"
-              :aria-invalid="invalid('announcedBy')"
-              :aria-describedby="reasonIds('announcedBy')"
-            >
-              <option v-for="a in ANNOUNCERS" :key="a.value" :value="a.value">{{ a.label }}</option>
-            </select>
-          </div>
+        <div class="field">
+          <label for="m-count">登録者数</label>
+          <input
+            id="m-count"
+            v-model="fields.subscriberCount"
+            type="text"
+            inputmode="numeric"
+            :aria-invalid="invalid('subscriberCount')"
+            :aria-describedby="reasonIds('subscriberCount')"
+          />
+        </div>
+
+        <!-- A field of its own rather than half of one beside 登録者数: its longest option, 「リスナー（チャンネルで確認）」, does not fit half (#318). -->
+        <div class="field">
+          <label for="m-by">公表者</label>
+          <select
+            id="m-by"
+            v-model="fields.announcedBy"
+            :aria-invalid="invalid('announcedBy')"
+            :aria-describedby="reasonIds('announcedBy')"
+          >
+            <option v-for="a in ANNOUNCERS" :key="a.value" :value="a.value">{{ a.label }}</option>
+          </select>
         </div>
 
         <div class="field">

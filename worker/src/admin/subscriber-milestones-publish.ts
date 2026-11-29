@@ -27,7 +27,9 @@ import {
   type RevisionChange,
 } from './publishing';
 import {
+  keepsSourcesPrivate,
   present,
+  publicAnnouncerOf,
   publishedBodyOf,
   readMilestone,
   readMilestones,
@@ -109,7 +111,8 @@ export interface SourcesJudgement {
  * channel counted as one on the whitelist (#225). A number a listener
  * announced is the exception #225 decided: that listener's post is the
  * source, and one is enough, whatever its host. Its URL is kept for the
- * admin site and never published (see `publicEntryOf`).
+ * admin site and never published (see `publicEntryOf`). A count a listener
+ * read off the channel page needs none at all (#318).
  *
  * The screen asks this through `POST /admin/api/subscribers/source-check` as
  * the sources are typed, and publishing asks it again rather than trusting
@@ -155,10 +158,11 @@ function judgeSourcesAs(input: SourcesInput, whitelist: readonly string[], own: 
   });
 
   const enough =
-    input.announcedBy === 'listener'
+    input.announcedBy === 'channel_page' ||
+    (input.announcedBy === 'listener'
       ? accepted.some(Boolean)
       : marks.some((mark, index) => accepted[index] && mark.kind !== 'host') ||
-        hasTwoHosts(input.urls.filter((_, index) => accepted[index]));
+        hasTwoHosts(input.urls.filter((_, index) => accepted[index])));
 
   return { marks, enough };
 }
@@ -296,7 +300,9 @@ function linkedEventIds(bodies: readonly PublishedBody[]): number[] {
 /**
  * One element of the public JSON, from a `publish` revision's body. A
  * listener's source URLs are dropped (#225's decision 3): the page says the
- * number came from a listener's post, and does not point at their account.
+ * number came from a listener's post, and does not point at their account. A
+ * count read off the channel page is published as a listener's, without its
+ * URLs either (#318, `publicAnnouncerOf`).
  */
 function publicEntryOf(body: PublishedBody, live: ReadonlyMap<number, LiveEvent>): PublicMilestone {
   return {
@@ -305,9 +311,9 @@ function publicEntryOf(body: PublishedBody, live: ReadonlyMap<number, LiveEvent>
     date_precision: body.date_precision,
     reached_date: body.reached_date,
     subscriber_count: body.subscriber_count,
-    announced_by: body.announced_by,
+    announced_by: publicAnnouncerOf(body.announced_by),
     event: body.event_id === null ? null : (live.get(body.event_id) ?? null),
-    sources: body.announced_by === 'listener' ? [] : body.sources,
+    sources: keepsSourcesPrivate(body.announced_by) ? [] : body.sources,
   };
 }
 
