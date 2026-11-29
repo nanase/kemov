@@ -102,10 +102,13 @@ export const MEMBER_TEXT = {
   removeCancel: 'キャンセル',
   hasRecords: '記録があるため削除できません',
   removed: '削除しました',
-  /** The save or 削除 went through, and the read of the list after it did not: the list and the panel still show what was read before. */
+  /** The save or 削除 went through, and the read of the list after it did not: the list and the panel show what was sent (#323). */
   savedReadFailed: '保存しましたが読み込みに失敗しました',
   removedReadFailed: '削除しましたが読み込みに失敗しました',
   listChanged: '別の画面で変更されたため保存できませんでした',
+  /** A row's 保存 and its 削除 answered 404: another screen deleted the member (#323). */
+  goneOnSave: '別の画面で削除されたため保存できませんでした',
+  goneOnRemove: 'このメンバーは既に削除されています',
   pickColor: (label: string) => `${label} の色を選択`,
   rowErrorLead: (name: string, channelId: string) =>
     `追加した行「${name || '名前なし'}」（${channelId}）に誤りがあります`,
@@ -146,6 +149,46 @@ export function reconcileOrder(draft: readonly string[], existing: readonly stri
 
 export function sameOrder(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
+/*
+ * The saved list as a save or a 削除 the server took has left it, worked out
+ * from what was sent (#323). The screen shows it before reading the list
+ * again, so a read that fails still leaves the list and the edit panel at what
+ * was saved; a read that succeeds replaces it, and what it says is the one shown.
+ */
+
+/** `saved` with `channelId`'s fields as a row's 保存 sent them. */
+export function savedAfterRowSave(saved: readonly Member[], channelId: string, fields: MemberFormFields): Member[] {
+  return saved.map((m) => (m.channelId === channelId ? { ...m, ...fields } : m));
+}
+
+/**
+ * `saved` as the list's 保存 left it: the members `added` saved too, everyone
+ * in `order`. An added member has nothing the collector writes yet, as the
+ * worker's own row for it has none (`newMemberRow`).
+ */
+export function savedAfterListSave(
+  saved: readonly Member[],
+  added: readonly NewMemberFields[],
+  order: readonly string[],
+): Member[] {
+  const byId = new Map<string, Member>(saved.map((m) => [m.channelId, m]));
+
+  for (const a of added) {
+    byId.set(a.channelId, { ...a, customUrl: null, thumbnailUrl: null, fetchedAt: null, displayOrder: 0 });
+  }
+
+  return order.flatMap((id, displayOrder) => {
+    const m = byId.get(id);
+
+    return m === undefined ? [] : [{ ...m, displayOrder }];
+  });
+}
+
+/** `saved` without `channelId`: deleted, here or - for a 404 - on another screen. */
+export function savedAfterRemove(saved: readonly Member[], channelId: string): Member[] {
+  return saved.filter((m) => m.channelId !== channelId);
 }
 
 export type MemberFieldKey =

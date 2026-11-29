@@ -12,6 +12,9 @@ import {
   pickerValue,
   reconcileOrder,
   sameOrder,
+  savedAfterListSave,
+  savedAfterRemove,
+  savedAfterRowSave,
   toFormFields,
   type Member,
 } from '@/admin/lib/members';
@@ -358,5 +361,50 @@ describe('fieldsOnReload', () => {
 
   test('closes the panel when the member is gone', () => {
     expect(fieldsOnReload({ ...toFormFields(MEMBER), name: 'x' }, MEMBER, null)).toBeNull();
+  });
+});
+
+describe('savedAfterRowSave', () => {
+  const OTHER: Member = { ...MEMBER, channelId: 'UCother00000000000000000', name: 'ほか', displayOrder: 0 };
+
+  test('puts the sent fields over the member they were sent for, and keeps what the collector wrote', () => {
+    const sent = { ...toFormFields(MEMBER), name: 'ケープ', activityEndDate: null };
+
+    expect(savedAfterRowSave([OTHER, MEMBER], MEMBER.channelId, sent)).toEqual([
+      OTHER,
+      { ...MEMBER, name: 'ケープ', activityEndDate: null },
+    ]);
+  });
+});
+
+describe('savedAfterListSave', () => {
+  const FIRST: Member = { ...MEMBER, channelId: 'UCfirst00000000000000000', displayOrder: 0 };
+  const SECOND: Member = { ...MEMBER, channelId: 'UCsecond0000000000000000', displayOrder: 1 };
+  const ADDED = { ...blankNewMember(), channelId: 'UCadded00000000000000000', name: 'ついか' };
+
+  test('puts everyone in the sent order, numbered from 0', () => {
+    expect(
+      savedAfterListSave([FIRST, SECOND], [], [SECOND.channelId, FIRST.channelId]).map((m) => [
+        m.channelId,
+        m.displayOrder,
+      ]),
+    ).toEqual([
+      [SECOND.channelId, 0],
+      [FIRST.channelId, 1],
+    ]);
+  });
+
+  test('saves an added member with nothing the collector writes yet', () => {
+    const [, added] = savedAfterListSave([FIRST], [ADDED], [FIRST.channelId, ADDED.channelId]);
+
+    expect(added).toEqual({ ...ADDED, customUrl: null, thumbnailUrl: null, fetchedAt: null, displayOrder: 1 });
+  });
+});
+
+describe('savedAfterRemove', () => {
+  test('takes the member out and leaves the rest as they were', () => {
+    const OTHER: Member = { ...MEMBER, channelId: 'UCother00000000000000000' };
+
+    expect(savedAfterRemove([MEMBER, OTHER], MEMBER.channelId)).toEqual([OTHER]);
   });
 });
