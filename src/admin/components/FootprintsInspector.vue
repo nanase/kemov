@@ -30,6 +30,7 @@ import {
 } from '../lib/publishing';
 import { judgeEventSources, markLabel, shortWhateverTheWhitelist, SOURCE_TEXT } from '../lib/footprints-sources';
 import { refreshSidebarDrafts } from '../lib/sidebar-drafts';
+import { dateForPrecision } from '../lib/date-field';
 import { previewOpen } from '../lib/preview';
 import { todayJst } from '../lib/snapshots';
 import { showToast } from '../lib/toast';
@@ -145,6 +146,16 @@ const selectedMembers = computed(() =>
     member: props.members.find((m) => m.channelId === channelId),
   })),
 );
+
+/**
+ * 日付の精度 as chosen, with the date beside it made to fit it (#319,
+ * `dateForPrecision`). Only a choice made here changes the date: a precision
+ * a refetch brings in leaves a date that was typed as it is.
+ */
+function choosePrecision(precision: string): void {
+  fields.value.datePrecision = precision;
+  fields.value.startDate = dateForPrecision(fields.value.startDate, precision);
+}
 
 function invalid(field: keyof EventFormFields): boolean {
   return (invalidFields.value as readonly string[]).includes(field) || clashes.value.includes(field);
@@ -345,9 +356,10 @@ const FootprintsPreview = defineAsyncComponent(() => import('./previews/Footprin
             <label for="f-prec">日付の精度</label>
             <select
               id="f-prec"
-              v-model="fields.datePrecision"
+              :value="fields.datePrecision"
               :aria-invalid="invalid('datePrecision')"
               :aria-describedby="reasonIds('datePrecision')"
+              @change="choosePrecision(($event.target as HTMLSelectElement).value)"
             >
               <option value="day">年月日</option>
               <option value="month">年月</option>

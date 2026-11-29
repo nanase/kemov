@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import DateField from '../components/DateField.vue';
 import SplitHandle from '../components/SplitHandle.vue';
@@ -126,7 +126,20 @@ function formatValue(value: unknown): string {
   return String(value);
 }
 
-watch([entityFilter, actionFilter, fromFilter, toFilter], loadRevisions);
+watch([entityFilter, actionFilter], loadRevisions);
+
+// A date is read a moment after it last changed (#319): typing a year into a
+// date field makes a whole date of each digit - 0002, 0020, 0202, 2026 - and
+// each would otherwise be asked for.
+const DATE_FILTER_DELAY_MS = 400;
+let dateFilterTimer: ReturnType<typeof setTimeout> | undefined;
+
+watch([fromFilter, toFilter], () => {
+  clearTimeout(dateFilterTimer);
+  dateFilterTimer = setTimeout(() => void loadRevisions(), DATE_FILTER_DELAY_MS);
+});
+
+onBeforeUnmount(() => clearTimeout(dateFilterTimer));
 
 onMounted(async () => {
   await loadRevisions();

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue';
+import { computed } from 'vue';
 
-import { dateForPrecision, inputTypeFor, type DatePrecision } from '../lib/date-field';
+import { inputTypeFor, latestDateFor, type DatePrecision } from '../lib/date-field';
 
 /**
  * A date field of the admin site (#319): the browser's own date input, or
@@ -10,7 +10,12 @@ import { dateForPrecision, inputTypeFor, type DatePrecision } from '../lib/date-
  * column's own shape, `YYYY-MM-DD` or `YYYY-MM`, and '' when it is empty.
  *
  * Where the browser has no month input - Firefox, and Safari on a PC - it
- * falls back to a text field, and a month is typed as `YYYY-MM`.
+ * falls back to a text field, which the placeholder tells to take `YYYY-MM`.
+ *
+ * The value is not changed with the precision here: a precision a refetch
+ * brings in would then cut or empty a date that was typed. The screen that
+ * lets the precision be chosen changes the value as it is chosen
+ * (`dateForPrecision`).
  *
  * Attributes (id, aria-*, class) go to the input itself.
  */
@@ -22,13 +27,19 @@ const { precision = 'day' } = defineProps<{
 
 const exactness = computed<DatePrecision>(() => (precision === 'month' ? 'month' : 'day'));
 
-// A change of precision changes the value too: the input of the other type
-// would show the old one as empty, and keep it to be saved.
-watch(exactness, (next) => {
-  const value = dateForPrecision(model.value, next);
+/**
+ * The value as typed, once it is a whole date. One part way through - a part
+ * cleared to be typed again - reads as '' just as an emptied field does, and
+ * would be taken for one; a year past 9999 is no date the worker takes.
+ * Either leaves the value as it was.
+ */
+function onInput(event: Event): void {
+  const input = event.target as HTMLInputElement;
 
-  if (value !== model.value) model.value = value;
-});
+  if (input.validity.badInput || input.validity.rangeOverflow) return;
+
+  model.value = input.value;
+}
 
 function openPicker(event: MouseEvent): void {
   const input = event.currentTarget as HTMLInputElement;
@@ -44,5 +55,12 @@ function openPicker(event: MouseEvent): void {
 </script>
 
 <template>
-  <input v-model="model" :type="inputTypeFor(exactness)" @click="openPicker" />
+  <input
+    :value="model"
+    :type="inputTypeFor(exactness)"
+    :max="latestDateFor(exactness)"
+    :placeholder="exactness === 'month' ? 'YYYY-MM' : undefined"
+    @input="onInput"
+    @click="openPicker"
+  />
 </template>

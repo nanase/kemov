@@ -5,6 +5,7 @@ import { deleteJson, postJson, putJson } from '../lib/api';
 import { useCrumbDetail } from '../lib/crumb';
 import { EDITING_TEXT, fieldsAfterSave, removePath, sameFields, writeBody } from '../lib/editing';
 import type { FootprintsEvent, FootprintsMember } from '../lib/footprints';
+import { dateForPrecision } from '../lib/date-field';
 import { previewOpen } from '../lib/preview';
 import { refreshSidebarDrafts } from '../lib/sidebar-drafts';
 import {
@@ -173,6 +174,16 @@ const unlistedEventId = computed(() => {
 
 function memberName(channelId: string): string {
   return props.members.find((m) => m.channelId === channelId)?.name ?? channelId;
+}
+
+/**
+ * 日付の精度 as chosen, with the date beside it made to fit it (#319,
+ * `dateForPrecision`). Only a choice made here changes the date: a precision
+ * a refetch brings in leaves a date that was typed as it is.
+ */
+function choosePrecision(precision: string): void {
+  fields.value.datePrecision = precision;
+  fields.value.reachedDate = dateForPrecision(fields.value.reachedDate, precision);
 }
 
 function invalid(field: keyof MilestoneFormFields): boolean {
@@ -430,9 +441,10 @@ const previewEvent = computed(() => {
             <label for="m-prec">日付の精度</label>
             <select
               id="m-prec"
-              v-model="fields.datePrecision"
+              :value="fields.datePrecision"
               :aria-invalid="invalid('datePrecision')"
               :aria-describedby="reasonIds('datePrecision')"
+              @change="choosePrecision(($event.target as HTMLSelectElement).value)"
             >
               <option value="day">年月日</option>
               <option value="month">年月</option>

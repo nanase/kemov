@@ -19,10 +19,13 @@ import { mountPage } from './mount-page';
  */
 
 const showPicker = vi.fn();
+const ownShowPicker = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'showPicker');
 
 /** Every request a screen made, as `METHOD /path?query` under /admin/api. */
 let requests: string[];
 let answers: Record<string, unknown>;
+/** Answers that are not 200, by request. */
+let refusals: Record<string, { status: number; body: unknown }>;
 
 const fakeFetch = vi.fn<typeof fetch>(async (input, init) => {
   const request = `${init?.method ?? 'GET'} ${String(input).replace(/^\/admin\/api/, '')}`;
@@ -30,9 +33,9 @@ const fakeFetch = vi.fn<typeof fetch>(async (input, init) => {
   requests.push(request);
 
   const path = request.replace(/\?.*$/, '');
-  const body = answers[request] ?? answers[path] ?? {};
+  const { status, body } = refusals[request] ?? { status: 200, body: answers[request] ?? answers[path] ?? {} };
 
-  return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 });
 
 let wrapper: VueWrapper | null;
@@ -40,6 +43,7 @@ let wrapper: VueWrapper | null;
 beforeEach(() => {
   requests = [];
   answers = {};
+  refusals = {};
   wrapper = null;
   showPicker.mockReset();
   HTMLInputElement.prototype.showPicker = showPicker;
@@ -50,8 +54,38 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   fakeFetch.mockClear();
+
+  if (ownShowPicker === undefined) delete (HTMLInputElement.prototype as Partial<HTMLInputElement>).showPicker;
+  else Object.defineProperty(HTMLInputElement.prototype, 'showPicker', ownShowPicker);
 });
+
+/** Types into `field` as a browser does while a date is only part way through: the value reads as '', and is a bad input. */
+async function typePartWay(field: HTMLInputElement): Promise<void> {
+  Object.defineProperty(field, 'validity', {
+    configurable: true,
+    get: () => ({ badInput: true, rangeOverflow: false }),
+  });
+  field.value = '';
+  field.dispatchEvent(new Event('input'));
+  await flushPromises();
+  Reflect.deleteProperty(field, 'validity');
+}
+
+function lastPut(): Record<string, unknown> {
+  const put = fakeFetch.mock.calls.filter(([, init]) => init?.method === 'PUT').at(-1);
+
+  return JSON.parse(String(put![1]!.body)) as Record<string, unknown>;
+}
+
+async function press(label: string): Promise<void> {
+  await wrapper!
+    .findAll('.inspector-foot button')
+    .find((b) => b.text() === label)!
+    .trigger('click');
+  await flushPromises();
+}
 
 function input(selector: string): HTMLInputElement {
   return wrapper!.get<HTMLInputElement>(selector).element;
@@ -113,20 +147,35 @@ describe('DateField.vue', () => {
     expect(model.value).toBe('2024-01');
   });
 
-  test('cuts the value to its month, and gives a month no day, as the precision changes', async () => {
+  test('leaves the value to the screen as the precision changes', async () => {
     const { model, shown } = mountField('day', '2024-01-30');
 
     shown.value = 'month';
     await flushPromises();
 
-    expect(model.value).toBe('2024-01');
     expect(input('#d').type).toBe('month');
+    expect(model.value).toBe('2024-01-30');
+  });
 
-    shown.value = 'day';
-    await flushPromises();
+  test('keeps the value while a date is typed only part way', async () => {
+    const { model } = mountField('day', '2024-01-30');
 
-    expect(model.value).toBe('');
-    expect(input('#d').type).toBe('date');
+    await typePartWay(input('#d'));
+
+    expect(model.value).toBe('2024-01-30');
+  });
+
+  test('takes no year past 9999, and tells a month typed as text its shape', () => {
+    mountField('day', '');
+
+    expect(input('#d').max).toBe('9999-12-31');
+    expect(input('#d').hasAttribute('placeholder')).toBe(false);
+
+    wrapper!.unmount();
+    mountField('month', '');
+
+    expect(input('#d').max).toBe('9999-12');
+    expect(input('#d').placeholder).toBe('YYYY-MM');
   });
 });
 
@@ -147,9 +196,9 @@ describe('登録者数の節目', () => {
     sources: [],
   };
 
-  test('達成日 follows 日付の精度, and is saved in its shape', async () => {
+  async function open(row: SubscriberMilestone): Promise<void> {
     answers = {
-      'GET /subscribers/milestones': { milestones: [MILESTONE] },
+      'GET /subscribers/milestones': { milestones: [row] },
       'GET /subscribers/pending': { pending: [], changed: [], eventChanged: [], shapeOutdated: false, behind: false },
       'GET /members': { members: [{ channelId: MILESTONE.channelId, name: 'いちばん', colorKey: '#111111' }] },
       'GET /footprints/events': { events: [] },
@@ -157,29 +206,53 @@ describe('登録者数の節目', () => {
     };
     wrapper = await mountPage(SubscribersPage);
     await flushPromises();
+  }
+
+  test('達成日 follows 日付の精度 as it is chosen, and is saved in its shape', async () => {
+    await open(MILESTONE);
 
     expect(input('#m-date').type).toBe('month');
     expect(input('#m-date').value).toBe('2022-03');
 
-    await wrapper.get('#m-date').trigger('click');
+    await wrapper!.get('#m-date').trigger('click');
 
     expect(showPicker).toHaveBeenCalledOnce();
 
-    await wrapper.get('#m-prec').setValue('day');
+    await wrapper!.get('#m-prec').setValue('day');
 
     expect(input('#m-date').type).toBe('date');
     expect(input('#m-date').value).toBe('');
 
-    await wrapper.get('#m-date').setValue('2022-03-15');
-    await wrapper
-      .findAll('.inspector-foot button')
-      .find((b) => b.text() === '保存')!
-      .trigger('click');
-    await flushPromises();
+    await wrapper!.get('#m-date').setValue('2022-03-15');
+    await press('保存');
 
-    const put = fakeFetch.mock.calls.find(([, init]) => init?.method === 'PUT');
+    expect(lastPut()).toMatchObject({ datePrecision: 'day', reachedDate: '2022-03-15' });
 
-    expect(JSON.parse(String(put![1]!.body))).toMatchObject({ datePrecision: 'day', reachedDate: '2022-03-15' });
+    await wrapper!.get('#m-prec').setValue('month');
+
+    expect(input('#m-date').value).toBe('2022-03');
+  });
+
+  test("keeps a typed 達成日 when a refetch brings another screen's 日付の精度 in", async () => {
+    await open(MILESTONE);
+    await wrapper!.get('#m-date').setValue('2022-04');
+
+    // Another screen saves the row to the day meanwhile, and this 保存 is refused for it.
+    answers['GET /subscribers/milestones'] = {
+      milestones: [{ ...MILESTONE, datePrecision: 'day', reachedDate: '2022-03-15', version: 2 }],
+    };
+    refusals['PUT /subscribers/milestones/1'] = {
+      status: 409,
+      body: { error: '別の画面で変更されたため保存できませんでした', detail: 'changed', changedElsewhere: true },
+    };
+    await press('保存');
+
+    expect(wrapper!.get<HTMLSelectElement>('#m-prec').element.value).toBe('day');
+
+    delete refusals['PUT /subscribers/milestones/1'];
+    await press('保存');
+
+    expect(lastPut()).toMatchObject({ datePrecision: 'day', reachedDate: '2022-04' });
   });
 });
 
@@ -228,8 +301,8 @@ describe('メンバー', () => {
 
   afterEach(() => clearDraft());
 
-  async function open(): Promise<void> {
-    answers = { 'GET /members': { members: [MEMBER] } };
+  async function open(member: Member = MEMBER): Promise<void> {
+    answers = { 'GET /members': { members: [member] } };
     wrapper = await mountPage(MembersPage);
     await flushPromises();
     await wrapper
@@ -276,6 +349,17 @@ describe('メンバー', () => {
 
     expect(JSON.parse(String(put![1]!.body))).toMatchObject({ activityEndDate: null });
   });
+
+  test('keeps 活動終了 while it is typed again only part way, rather than taking it for 活動中', async () => {
+    await open({ ...MEMBER, activityEndDate: '2025-03-31' });
+    await typePartWay(input('#f-end'));
+
+    expect(wrapper!.get('label[for="f-end"]').text()).toBe('活動終了');
+
+    await press('保存');
+
+    expect(lastPut()).toMatchObject({ activityEndDate: '2025-03-31' });
+  });
 });
 
 describe('版の履歴', () => {
@@ -295,10 +379,36 @@ describe('版の履歴', () => {
 
     expect(showPicker).toHaveBeenCalledOnce();
 
-    await from.setValue('2026-11-01');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    requests = [];
+
+    // A year typed digit by digit makes a whole date of each.
+    for (const year of ['0002', '0020', '0202', '2026']) await from.setValue(`${year}-11-01`);
     await to.setValue('2026-11-29');
+    await vi.advanceTimersByTimeAsync(500);
     await flushPromises();
 
-    expect(requests).toContain('GET /revisions?from=2026-11-01&to=2026-11-29');
+    expect(requests.filter((r) => r.startsWith('GET /revisions'))).toEqual([
+      'GET /revisions?from=2026-11-01&to=2026-11-29',
+    ]);
+  });
+
+  test('asks nothing while a date is typed only part way', async () => {
+    answers = { 'GET /revisions': { revisions: [] }, 'GET /publications': { publications: [] } };
+    wrapper = await mountPage(HistoryPage);
+    await flushPromises();
+
+    const from = wrapper.get<HTMLInputElement>('.toolbar input[aria-label="開始日"]');
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await from.setValue('2026-11-01');
+    await vi.advanceTimersByTimeAsync(500);
+    requests = [];
+
+    await typePartWay(from.element);
+    await vi.advanceTimersByTimeAsync(500);
+    await flushPromises();
+
+    expect(requests).toEqual([]);
   });
 });
