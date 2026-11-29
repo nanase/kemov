@@ -36,13 +36,18 @@ let wrapper: VueWrapper;
 // A request answered with a 500, and one held until `release` is called.
 let failing: RegExp | null;
 let holding: RegExp | null;
-let held: (() => void)[];
+let held: { request: string; go: () => void }[];
 // The overrides the worker holds: a PUT saves one.
 let overrides: unknown[];
 
-async function release(): Promise<void> {
-  holding = null;
-  held.splice(0).forEach((go) => go());
+/** Lets the held requests go - only those `only` matches, when given. */
+async function release(only?: RegExp): Promise<void> {
+  if (only === undefined) holding = null;
+
+  const going = held.filter((h) => only === undefined || only.test(h.request));
+
+  held = held.filter((h) => !going.includes(h));
+  going.forEach((h) => h.go());
   await flushPromises();
 }
 
@@ -95,7 +100,7 @@ beforeEach(() => {
 
       requests.push(request);
 
-      if (holding?.test(request)) await new Promise<void>((go) => held.push(go));
+      if (holding?.test(request)) await new Promise<void>((go) => held.push({ request, go }));
 
       const failed = failing?.test(request) ?? false;
 
@@ -541,6 +546,127 @@ describe('配信・動画', () => {
     ];
     await press('公開');
     expect(titleInput().element.value).toBe('B1');
+  });
+
+  // Every write on the panel, with a list read that started before it and
+  // comes back while it is on its way, for the write going through and for
+  // it failing. The read keeps the open video, or opens another one.
+  describe('a list read that comes back while a write is on its way', () => {
+    const searchFor = async (term: string): Promise<void> => {
+      await wrapper.find('input[aria-label="タイトルで絞り込み"]').setValue(term);
+      await new Promise((go) => setTimeout(go, 350));
+      await flushPromises();
+    };
+    const reloadShown = async (): Promise<void> => {
+      failing = /^GET \/videos/;
+      await press('公開');
+      failing = null;
+    };
+
+    const SAME = {
+      sort: { prepare: async () => {}, start: () => press('公開') },
+      search: { prepare: async () => {}, start: () => searchFor('歌') },
+      再読み込み: { prepare: reloadShown, start: () => button('再読み込み').trigger('click') },
+    };
+    const OTHER = {
+      search: { prepare: async () => {}, start: () => searchFor('雑') },
+      再読み込み: {
+        prepare: reloadShown,
+        start: async () => {
+          page = [OTHER_VIDEO];
+          await button('再読み込み').trigger('click');
+        },
+      },
+    };
+    const WRITES = {
+      save: {
+        edit: () => typeTitle('打った題'),
+        go: () => button('保存').trigger('click'),
+        request: /^PUT /,
+        failed: () => expect(titleInput().element.value).toBe('打った題'),
+        written: () => expect(titleInput().element.value).toBe('打った題'),
+      },
+      'save with every override off': {
+        edit: () => wrapper.find('button[aria-label="タイトルの上書き"]').trigger('click'),
+        go: () => button('保存').trigger('click'),
+        request: /^DELETE /,
+        failed: () => expect(titleInput().exists()).toBe(false),
+        written: () => {
+          expect(titleInput().exists()).toBe(false);
+          expect(wrapper.find('.inspector-head h3').text()).toBe('歌枠');
+        },
+      },
+      上書きを削除: {
+        edit: () => memo().setValue('打ったメモ'),
+        go: () => button('上書きを削除').trigger('click'),
+        request: /^DELETE /,
+        failed: () => {
+          expect(memo().element.value).toBe('打ったメモ');
+          expect(titleInput().element.value).toBe('既存の題');
+        },
+        written: () => {
+          expect(memo().element.value).toBe('');
+          expect(titleInput().exists()).toBe(false);
+        },
+      },
+    };
+    const override = (videoId: string, title: string) => ({
+      videoId,
+      title,
+      type: null,
+      availability: null,
+      memo: null,
+      updatedAt: '2026-11-29T00:00:00Z',
+    });
+    const cases = <T>(reads: Record<string, T>) =>
+      Object.entries(reads).flatMap(([readName, read]) =>
+        Object.entries(WRITES).flatMap(([writeName, write]) =>
+          [true, false].map((ok) => [readName, writeName, ok ? 'goes through' : 'fails', read, write, ok] as const),
+        ),
+      );
+
+    /** Opens vid1 with its override read, starts `read` and holds it, starts `write`, and lets the read come back first. */
+    async function race(
+      read: { prepare: () => Promise<void>; start: () => Promise<unknown> },
+      write: (typeof WRITES)[keyof typeof WRITES],
+      ok: boolean,
+    ): Promise<void> {
+      overrides = [override('vid1', '既存の題'), override('vid2', 'B0')];
+      await press('公開');
+      await read.prepare();
+      await write.edit();
+      holding = /^GET \/videos|^PUT |^DELETE /;
+      await read.start();
+      await write.go();
+      await flushPromises();
+      await release(/^GET \/videos/);
+      if (!ok) failing = write.request;
+      await release();
+      failing = null;
+    }
+
+    test.each(cases(SAME))('keeps the open video when %s comes back during a %s that %s', async (...args) => {
+      const [, , , read, write, ok] = args;
+
+      await race(read, write, ok);
+
+      if (ok) write.written();
+      else write.failed();
+    });
+
+    test.each(cases(OTHER))('leaves the video %s opens alone when a %s on the one before %s', async (...args) => {
+      const [, , , read, write, ok] = args;
+
+      await race(read, write, ok);
+
+      expect(wrapper.find('.inspector-head h3').text()).toBe('B0');
+      expect(wrapper.find('.panel.flag').exists()).toBe(false);
+
+      // vid2's title saved on another screen comes in: its untouched field is not taken for typed into.
+      overrides = [override('vid2', 'B1')];
+      await press('公開');
+      expect(titleInput().element.value).toBe('B1');
+    });
   });
 
   test('does not sort while a save is on its way', async () => {

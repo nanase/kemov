@@ -184,6 +184,15 @@ function toggle(key: OverrideFieldKey, collectedValue: string | null): void {
   }
 }
 
+/**
+ * After a write went through: the fields as sent become what the panel was
+ * set from, so the list read next gives them what was stored and keeps only
+ * what was typed since. Not when another video was opened meanwhile.
+ */
+function baseOnceWritten(sent: OverrideFormFields, openedAt: number): void {
+  if (openedAt === opened) fieldsBase = sent;
+}
+
 async function save(): Promise<void> {
   if (selectedId.value === null) return;
 
@@ -191,29 +200,29 @@ async function save(): Promise<void> {
   errorMessage.value = null;
   errorField.value = null;
 
-  // What is sent: a field typed into after this is kept when the list is read again.
-  const before = fieldsBase;
+  // What is sent. A field typed into after this is kept when the list is read
+  // again - but only once the write has gone through: until then a list read
+  // that comes back still holds what was stored before (`baseOnceWritten`).
+  const sent = { ...fields.value };
   const openedAt = opened;
 
-  fieldsBase = { ...fields.value };
-
   try {
-    if (overridesNothing(fields.value)) {
+    if (overridesNothing(sent)) {
       if (overrideByVideoId.value.has(selectedId.value)) {
         await deleteJson(`/video-overrides/${encodeURIComponent(selectedId.value)}`);
         showToast('上書きを削除しました');
       }
     } else {
-      await putJson(`/video-overrides/${encodeURIComponent(selectedId.value)}`, fields.value);
+      await putJson(`/video-overrides/${encodeURIComponent(selectedId.value)}`, sent);
       showToast('保存しました');
     }
 
+    baseOnceWritten(sent, openedAt);
     await load(requestedSort, true);
   } catch (error) {
     // A search or 再読み込み can open another video while this is on its way.
     if (openedAt !== opened) return;
 
-    fieldsBase = before;
     if (error instanceof AdminApiError) {
       errorMessage.value = error.message;
       errorField.value = fieldForSaveError(errorDetail(error));
@@ -230,19 +239,17 @@ async function removeOverride(): Promise<void> {
 
   saving.value = true;
 
-  const before = fieldsBase;
+  const sent = { ...fields.value };
   const openedAt = opened;
-
-  fieldsBase = { ...fields.value };
 
   try {
     await deleteJson(`/video-overrides/${encodeURIComponent(selectedId.value)}`);
+    baseOnceWritten(sent, openedAt);
     await load(requestedSort, true);
     showToast('上書きを削除しました');
   } catch (error) {
     if (openedAt !== opened) return;
 
-    fieldsBase = before;
     errorMessage.value = error instanceof AdminApiError ? error.message : String(error);
   } finally {
     saving.value = false;
