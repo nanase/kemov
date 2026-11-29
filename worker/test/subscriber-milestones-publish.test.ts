@@ -333,10 +333,13 @@ describe('publishMilestone', () => {
   });
 
   // #318: a count a listener read off the channel page needs no source.
-  test('accepts a count read off the channel page with no source at all', async () => {
+  test('accepts a count read off the channel page with no source at all, and publishes it as a listener post', async () => {
     await createPublished({ announcedBy: 'channel_page', sources: [] });
 
-    expect(await storedMilestones()).toEqual([expect.objectContaining({ announced_by: 'channel_page', sources: [] })]);
+    expect(await storedMilestones()).toEqual([expect.objectContaining({ announced_by: 'listener', sources: [] })]);
+    expect(JSON.stringify(await storedJson())).not.toContain('channel_page');
+    // The revision keeps what it was.
+    expect((await revisionRows())[0]!.body).toContain('channel_page');
   });
 
   test('leaves the URL of a count read off the channel page out of the JSON, and keeps it in the revision', async () => {
@@ -345,7 +348,7 @@ describe('publishMilestone', () => {
       sources: [{ url: 'https://x.com/listener/status/9', title: null }],
     });
 
-    expect(await storedMilestones()).toEqual([expect.objectContaining({ announced_by: 'channel_page', sources: [] })]);
+    expect(await storedMilestones()).toEqual([expect.objectContaining({ announced_by: 'listener', sources: [] })]);
     expect(JSON.stringify(await storedJson())).not.toContain('x.com/listener');
     expect((await revisionRows())[0]!.body).toContain('x.com/listener');
   });
@@ -1448,7 +1451,8 @@ describe('publishMilestonesInBulk (#321)', () => {
     const { answer } = await bulk([milestoneId]);
 
     expect(answer.rows).toEqual([{ key: milestoneId, result: 'published' }]);
-    expect(await storedMilestones()).toEqual([expect.objectContaining({ announced_by: 'channel_page', sources: [] })]);
+    expect(await storedMilestones()).toEqual([expect.objectContaining({ announced_by: 'listener', sources: [] })]);
+    expect(JSON.stringify(await storedJson())).not.toContain('channel_page');
   });
 
   test('counts a row already published, and sends nothing for it', async () => {

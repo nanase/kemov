@@ -31,6 +31,11 @@ export function precisionFixedBy(announcedBy: string): 'day' | null {
   return announcedBy === 'channel_page' ? 'day' : null;
 }
 
+/** `announced_by` as the public JSON says it, as the worker's `publicAnnouncerOf` has it: a count read off the channel page is published as a listener's (#318). */
+export function publicAnnouncerOf(announcedBy: string): string {
+  return announcedBy === 'channel_page' ? 'listener' : announcedBy;
+}
+
 /** Whether a milestone `announcedBy` announced is published without its source URLs, as the worker's `keepsSourcesPrivate` has it. */
 export function keepsSourcesPrivate(announcedBy: string): boolean {
   return announcedBy === 'listener' || announcedBy === 'channel_page';

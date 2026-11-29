@@ -23,7 +23,7 @@ import type { EventFormFields } from './footprints';
 import type { GenetPerson as AdminGenetPerson } from './genet-people';
 import type { StreamFormFields } from './genet-streams';
 import type { TuneFormFields } from './genet-tunes';
-import { keepsSourcesPrivate, type MilestoneFormFields } from './subscriber-milestones';
+import { keepsSourcesPrivate, publicAnnouncerOf, type MilestoneFormFields } from './subscriber-milestones';
 
 /** The value, or the field (as the published JSON names it) the page could not read. */
 export type PreviewReadout<T> = { ok: true; value: T } | { ok: false; field: string };
@@ -99,7 +99,7 @@ export function publicMilestoneOf(
         date_precision: fields.datePrecision,
         reached_date: fields.reachedDate.trim(),
         subscriber_count: /^\d+$/.test(count) ? Number(count) : fields.subscriberCount,
-        announced_by: fields.announcedBy,
+        announced_by: publicAnnouncerOf(fields.announcedBy),
         event: event === null ? null : { event_id: event.eventId, title: event.title, start_date: event.startDate },
         sources: keepsSourcesPrivate(fields.announcedBy)
           ? []

@@ -11,6 +11,7 @@ import {
   milestoneTitle,
   keepsSourcesPrivate,
   needsNoSource,
+  publicAnnouncerOf,
   precisionFixedBy,
   toFormFields,
   toRequestBody,
@@ -50,6 +51,10 @@ describe('ANNOUNCERS', () => {
       ['listener', null, false],
       ['channel_page', 'day', true],
     ]);
+  });
+
+  test('publishes a count read off the channel page as a listener post, and every other as it is', () => {
+    expect(ANNOUNCERS.map((a) => publicAnnouncerOf(a.value))).toEqual(['member', 'official', 'listener', 'listener']);
   });
 
   test('keeps the source URLs of a listener post and a count read off the channel page off the public site', () => {

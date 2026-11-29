@@ -25,6 +25,16 @@ const DATE_PRECISIONS = ['day', 'month'] as const;
 export const ANNOUNCERS = ['member', 'official', 'listener', 'channel_page'] as const;
 
 /**
+ * `announced_by` as the public JSON says it. A count read off the channel
+ * page is published as `listener` (HQ's call on #318): the public site shows
+ * it just as a listener's post, and a page opened before the value existed
+ * would refuse the whole JSON over one it does not know.
+ */
+export function publicAnnouncerOf(announcedBy: string): string {
+  return announcedBy === 'channel_page' ? 'listener' : announcedBy;
+}
+
+/**
  * Whether a milestone `announcedBy` announced keeps its source URLs off the
  * public JSON: a listener's, so the page does not point at their account
  * (#225's decision 3), and one a listener read off the channel page (#318).

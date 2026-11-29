@@ -277,13 +277,6 @@ describe('what is read out', () => {
     ).toEqual('2022-11-03 1.5万人 リスナーの投稿');
   });
 
-  // #318: the owner's call - the public site shows it just as a listener's post.
-  test('names a point read off the channel page as a listener post', () => {
-    expect(
-      pointName(milestone({ reachedDate: '2026-11-28', subscriberCount: 150000, announcedBy: 'channel_page' })),
-    ).toEqual('2026-11-28 15万人 リスナーの投稿');
-  });
-
   test('sums a chart up by whose, how many and the newest', () => {
     const list = [milestone({ reachedDate: '2021-08-28', subscriberCount: 5000 }), milestone()];
 

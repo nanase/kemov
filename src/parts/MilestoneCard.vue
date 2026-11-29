@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-
 import { hostOf } from '@/lib/host';
-import { ANNOUNCER_LABELS, countLabel, shownAnnouncer } from '@/lib/milestones';
+import { ANNOUNCER_LABELS, countLabel } from '@/lib/milestones';
 import type { SubscriberMilestone } from '@/type/api';
 
 /**
@@ -11,8 +9,7 @@ import type { SubscriberMilestone } from '@/type/api';
  * The date, the count, who announced it, the footprints event it belongs
  * to, and where it can be checked. A listener's post is marked as one and
  * carries no link: its URL is kept on the admin site and never published,
- * so the page does not point at a listener's account. A count a listener
- * read off the channel page is shown just the same (`shownAnnouncer`).
+ * so the page does not point at a listener's account.
  *
  * Shared by the statistics page and the member page. Where the card sits is
  * the chart's business, not the card's, so it takes its position as a style
@@ -25,7 +22,6 @@ const { milestone, name = null } = defineProps<{
 }>();
 
 const emit = defineEmits<{ close: [] }>();
-const by = computed(() => shownAnnouncer(milestone.announcedBy));
 </script>
 
 <template>
@@ -35,10 +31,10 @@ const by = computed(() => shownAnnouncer(milestone.announcedBy));
     <span class="date n">{{ milestone.reachedDate }}</span>
     <span class="count n">{{ countLabel(milestone.subscriberCount) }}人</span>
     <span
-      ><span class="by" :data-by="by">{{ ANNOUNCER_LABELS[by] }}</span></span
+      ><span class="by" :data-by="milestone.announcedBy">{{ ANNOUNCER_LABELS[milestone.announcedBy] }}</span></span
     >
     <span v-if="milestone.event" class="event">あしあと: {{ milestone.event.title }}</span>
-    <span v-if="by !== 'listener' && milestone.sources.length > 0" class="sources">
+    <span v-if="milestone.announcedBy !== 'listener' && milestone.sources.length > 0" class="sources">
       <a
         v-for="source in milestone.sources"
         :key="source.url"

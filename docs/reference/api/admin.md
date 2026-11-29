@@ -376,6 +376,10 @@ JSON は `shape_version` と `channel_id` も持ちます。
 
 - `announced_by` が `listener` か `channel_page` の節目は、`sources` を空にする
   - リスナーの投稿の URL は、版と管理サイトにだけ残す
+- `announced_by` が `channel_page` の節目は、`listener` として書く（#318）
+  - 公開サイトでは、リスナーの投稿と同じ表示にするため
+  - 公開サイトの読み手は知らない `announced_by` があると JSON 全体を読まないので、デプロイの前から開いているページも読めるようにするため
+  - 版には `channel_page` のまま残す
 - `event_id` の代わりに `event` を持つ
   - `event` は `{ event_id, title, start_date }` で、年表に出ている出来事の姿を写す。あしあとの最新の `publication` が指す版までのうち、出来事ごとに最も新しい版から写す
   - 記録はされたが年表にまだ出ていない版は、まだ写さない。年表を最新にできなかった公開や、#281 より前に公開待ちにした版が当たる

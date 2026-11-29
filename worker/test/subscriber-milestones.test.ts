@@ -133,6 +133,12 @@ describe('createMilestone', () => {
     [{ subscriberCount: 1.5 }, '登録者数の形式が正しくありません', 'subscriberCount must be an integer'],
     [{ subscriberCount: '20000' }, '登録者数の形式が正しくありません', 'subscriberCount must be an integer'],
     [{ announcedBy: 'fan' }, SAVE_FAILED, 'announcedBy must be one of member, official, listener, channel_page'],
+    // The month left in the field once the announcer held the date to the day.
+    [
+      { announcedBy: 'channel_page', datePrecision: 'day', reachedDate: '2022-11' },
+      '達成日の形式が正しくありません',
+      'reachedDate must be YYYY-MM-DD',
+    ],
     [
       { announcedBy: 'channel_page', datePrecision: 'month', reachedDate: '2022-11' },
       SAVE_FAILED,

@@ -29,6 +29,7 @@ import {
 import {
   keepsSourcesPrivate,
   present,
+  publicAnnouncerOf,
   publishedBodyOf,
   readMilestone,
   readMilestones,
@@ -298,9 +299,10 @@ function linkedEventIds(bodies: readonly PublishedBody[]): number[] {
 
 /**
  * One element of the public JSON, from a `publish` revision's body. A
- * listener's source URLs are dropped (#225's decision 3), and so are those of
- * a count read off the channel page (#318): the page says who the number came
- * from, and does not point at their account.
+ * listener's source URLs are dropped (#225's decision 3): the page says the
+ * number came from a listener's post, and does not point at their account. A
+ * count read off the channel page is published as a listener's, without its
+ * URLs either (#318, `publicAnnouncerOf`).
  */
 function publicEntryOf(body: PublishedBody, live: ReadonlyMap<number, LiveEvent>): PublicMilestone {
   return {
@@ -309,7 +311,7 @@ function publicEntryOf(body: PublishedBody, live: ReadonlyMap<number, LiveEvent>
     date_precision: body.date_precision,
     reached_date: body.reached_date,
     subscriber_count: body.subscriber_count,
-    announced_by: body.announced_by,
+    announced_by: publicAnnouncerOf(body.announced_by),
     event: body.event_id === null ? null : (live.get(body.event_id) ?? null),
     sources: keepsSourcesPrivate(body.announced_by) ? [] : body.sources,
   };
