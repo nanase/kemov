@@ -151,12 +151,10 @@ export function sameOrder(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
-/*
- * The saved list as a save or a 削除 the server took has left it, worked out
- * from what was sent (#323). The screen shows it before reading the list
- * again, so a read that fails still leaves the list and the edit panel at what
- * was saved; a read that succeeds replaces it, and what it says is the one shown.
- */
+// The saved list as a save or a 削除 the server took has left it, worked out
+// from what was sent (#323). The screen shows it before reading the list
+// again, so a read that fails still leaves the list and the edit panel at what
+// was saved; a read that succeeds replaces it, and what it says is the one shown.
 
 /** `saved` with `channelId`'s fields as a row's 保存 sent them. */
 export function savedAfterRowSave(saved: readonly Member[], channelId: string, fields: MemberFormFields): Member[] {

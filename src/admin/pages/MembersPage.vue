@@ -447,7 +447,7 @@ async function saveList(): Promise<void> {
   if (locked.value || !listRead.value) return;
 
   const finish = startListSave();
-  let taken: Member[] | null = null;
+  let accepted: Member[] | null = null;
 
   listError.value = null;
   rowError.value = null;
@@ -460,7 +460,7 @@ async function saveList(): Promise<void> {
 
   try {
     await putJson('/members', { add: draft.added, order: orderedIds.value });
-    taken = sent;
+    accepted = sent;
     forgetPublicData();
     clearDraft();
     replaceSaved(sent);
@@ -491,7 +491,7 @@ async function saveList(): Promise<void> {
       listError.value = error instanceof AdminApiError ? error.message : String(error);
     }
   } finally {
-    finish(taken);
+    finish(accepted);
   }
 }
 
@@ -571,11 +571,18 @@ async function removeSaved(): Promise<void> {
   }
 }
 
-/** 削除 asks to confirm; キャンセル takes that back. Both return while `locked`, as the rest of the edit panel's buttons do. */
-function askToRemove(asking: boolean): void {
+/** 削除: asks to confirm. Returns while `locked`, as the rest of the edit panel's buttons do. */
+function askToRemove(): void {
   if (locked.value) return;
 
-  confirmingRemove.value = asking;
+  confirmingRemove.value = true;
+}
+
+/** キャンセル: takes 削除's question back. Returns while `locked`, as `askToRemove` does. */
+function cancelRemove(): void {
+  if (locked.value) return;
+
+  confirmingRemove.value = false;
 }
 
 /** A nullable text column: an empty box is null, not the empty string the server would refuse. */
@@ -965,11 +972,11 @@ const MemberPreview = defineAsyncComponent(() => import('../components/previews/
             <button class="btn danger" type="button" :disabled="locked" @click="removeSaved">
               {{ MEMBER_TEXT.removeConfirm }}
             </button>
-            <button class="btn quiet" type="button" :disabled="locked" @click="askToRemove(false)">
+            <button class="btn quiet" type="button" :disabled="locked" @click="cancelRemove">
               {{ MEMBER_TEXT.removeCancel }}
             </button>
           </template>
-          <button v-else class="btn danger" type="button" :disabled="locked" @click="askToRemove(true)">
+          <button v-else class="btn danger" type="button" :disabled="locked" @click="askToRemove">
             {{ MEMBER_TEXT.remove }}
           </button>
         </template>
