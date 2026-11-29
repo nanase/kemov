@@ -149,16 +149,22 @@ export async function publishAll<T, K>(
     }
 
     const byKey = new Map(chunk.map((row) => [keyOf(row), row] as const));
-    let answered = 0;
+    const answered = new Set<K>();
+    let unexpected = false;
 
-    // A row the answer leaves out, or names by a key that was not sent, was not tried.
+    // A row the answer leaves out was not tried. An answer naming a key that
+    // was not sent, or one key twice, is not what the worker answers: the
+    // rows it names are counted once, and the run ends there.
     for (const { key, result, error } of answer.rows) {
       const row = byKey.get(key);
       const reason = error ?? '';
 
-      if (row === undefined) continue;
+      if (row === undefined || answered.has(key)) {
+        unexpected = true;
+        continue;
+      }
 
-      answered++;
+      answered.add(key);
       if (result === 'published') outcome.published++;
       else if (result === 'already_published') outcome.alreadyPublished++;
       else if (result === 'stopped') outcome.stopped = { row, reason };
@@ -167,7 +173,7 @@ export async function publishAll<T, K>(
 
     onProgress?.(outcome.published + outcome.alreadyPublished + outcome.skipped.length);
 
-    if (outcome.stopped !== null || answer.behind || answered < chunk.length) break;
+    if (outcome.stopped !== null || answer.behind || unexpected || answered.size < chunk.length) break;
   }
 
   return outcome;

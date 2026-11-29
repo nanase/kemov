@@ -268,6 +268,49 @@ describe('publishAll (#321)', () => {
     expect(outcomeSummary(outcome).untried).toBe(BULK_PUBLISH_LIMIT + 1);
   });
 
+  test('ends the run at an answer that names a key it was not sent, keeping the rows it counted', async () => {
+    const rows = Array.from({ length: BULK_PUBLISH_LIMIT + 1 }, (_, index) => milestone(index + 1, 'draft'));
+    const sent: number[][] = [];
+
+    const outcome = await publishAll(rows, keyOf, async (keys) => {
+      sent.push(keys);
+
+      return {
+        rows: [...keys.map((key) => ({ key, result: 'published' as const })), { key: 999, result: 'published' }],
+        behind: false,
+      };
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(outcome.published).toBe(BULK_PUBLISH_LIMIT);
+    expect(outcomeSummary(outcome).untried).toBe(1);
+  });
+
+  test('counts a key the answer names twice once, and ends the run there', async () => {
+    const rows = Array.from({ length: BULK_PUBLISH_LIMIT + 1 }, (_, index) => milestone(index + 1, 'draft'));
+    const sent: number[][] = [];
+    const progress: number[] = [];
+
+    const outcome = await publishAll(
+      rows,
+      keyOf,
+      async (keys) => {
+        sent.push(keys);
+
+        // The last key left out, the first named twice.
+        return {
+          rows: [...keys.slice(0, -1), keys[0]!].map((key) => ({ key, result: 'published' as const })),
+          behind: false,
+        };
+      },
+      (done) => progress.push(done),
+    );
+
+    expect(sent).toHaveLength(1);
+    expect(progress).toEqual([BULK_PUBLISH_LIMIT - 1]);
+    expect(outcomeSummary(outcome).untried).toBe(2);
+  });
+
   // An answer that leaves rows out without a stop: those rows were not tried.
   test('ends the run at an answer that leaves rows out', async () => {
     const outcome = await publishAll([milestone(1, 'draft'), milestone(2, 'draft')], keyOf, async () => ({
