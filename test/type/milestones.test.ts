@@ -65,6 +65,17 @@ describe('readSubscriberMilestones', () => {
     expect(() => readSubscriberMilestones(at('2024', 'year'))).toThrow(ShapeError);
   });
 
+  test('reads a count read off the channel page', () => {
+    const body = {
+      ...BODY,
+      milestones: [
+        { ...BODY.milestones[1], date_precision: 'day', reached_date: '2026-11-28', announced_by: 'channel_page' },
+      ],
+    };
+
+    expect(readSubscriberMilestones(body).milestones[0]).toMatchObject({ announcedBy: 'channel_page', sources: [] });
+  });
+
   test('refuses an announcer it does not know', () => {
     const body = { ...BODY, milestones: [{ ...BODY.milestones[0], announced_by: 'someone' }] };
 

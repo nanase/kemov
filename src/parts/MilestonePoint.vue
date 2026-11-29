@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { pointName } from '@/lib/milestones';
+import { pointName, shownAnnouncer } from '@/lib/milestones';
 import type { SubscriberMilestone } from '@/type/api';
 
 /**
  * One milestone's point, pressable.
  *
  * A filled dot for what a member or the project announced and a hollow one
- * for a listener's post (#225). A major milestone is ringed in the ground's
+ * for a listener's post (#225), which a count a listener read off the
+ * channel page is drawn as too (`shownAnnouncer`). A major milestone is ringed in the ground's
  * colour, so it stands clear of the line and the points around it; a minor
  * one is smaller and pale (#239). The button is larger than the dot, so the
  * point can be hit with a finger; the chart places it by its centre.
@@ -27,7 +28,7 @@ const emit = defineEmits<{ press: [event: MouseEvent] }>();
   <button
     type="button"
     class="milestone-point"
-    :data-by="milestone.announcedBy"
+    :data-by="shownAnnouncer(milestone.announcedBy)"
     :data-minor="major ? undefined : ''"
     :aria-label="pointName(milestone)"
     :aria-expanded="expanded"

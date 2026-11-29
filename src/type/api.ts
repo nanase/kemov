@@ -669,8 +669,11 @@ export function readFootprintEvents(body: unknown): FootprintEvents {
   };
 }
 
-/** Who announced a subscriber count (#225). */
-export const MILESTONE_ANNOUNCERS = ['member', 'official', 'listener'] as const;
+/**
+ * Who announced a subscriber count (#225). `channel_page` is a count a
+ * listener read off the member's channel page (#318).
+ */
+export const MILESTONE_ANNOUNCERS = ['member', 'official', 'listener', 'channel_page'] as const;
 
 export type MilestoneAnnouncer = (typeof MILESTONE_ANNOUNCERS)[number];
 
@@ -682,8 +685,9 @@ const MILESTONE_PRECISIONS = ['day', 'month'] as const;
  * publishes it (#225).
  *
  * The count is a floor: on `reachedDate` the channel had at least this many.
- * A listener's post is published without its URL, so `sources` is empty for
- * one - which is the rule, not a hole.
+ * A listener's post, and a count a listener read off the channel page, are
+ * published without their URLs, so `sources` is empty for them - which is
+ * the rule, not a hole.
  */
 export interface SubscriberMilestone {
   milestoneId: number;

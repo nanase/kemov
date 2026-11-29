@@ -113,7 +113,8 @@ erDiagram
 
 - `reached_date` は、その人数に達した日（または月）。記念配信の日ではない
 - `subscriber_count` は下限として読む。その日には少なくともその人数に達していた
-- `announced_by` は、誰が公表したか（`member`・`official`・`listener`）
+- `announced_by` は、誰が公表したか（`member`・`official`・`listener`・`channel_page`）
+  - `channel_page` は、リスナーが YouTube のチャンネルのページで確かめた人数（#318）。日付の精度は `day` に限る
 - `event_id` は、記念配信などのあしあとの出来事。つながなくてもよい
 
 日付も人数も、YouTube API の値からは作りません（#222）。

@@ -17,8 +17,21 @@ import { heldToVersion, UNLOGGED_VERSION_STEP } from '../lib/edit-version';
 
 const DATE_PRECISIONS = ['day', 'month'] as const;
 
-/** Who announced the number. A listener's source URLs never reach the public JSON. */
-export const ANNOUNCERS = ['member', 'official', 'listener'] as const;
+/**
+ * Who announced the number. `channel_page` is a count a listener read off the
+ * member's YouTube channel page (#318): it needs no source to be published,
+ * and is known to the day.
+ */
+export const ANNOUNCERS = ['member', 'official', 'listener', 'channel_page'] as const;
+
+/**
+ * Whether a milestone `announcedBy` announced keeps its source URLs off the
+ * public JSON: a listener's, so the page does not point at their account
+ * (#225's decision 3), and one a listener read off the channel page (#318).
+ */
+export function keepsSourcesPrivate(announcedBy: string): boolean {
+  return announcedBy === 'listener' || announcedBy === 'channel_page';
+}
 
 export interface MilestoneRow {
   milestone_id: number;
@@ -321,6 +334,12 @@ function milestoneFieldsProblem(fields: MilestoneFields): Refusal | null {
 
   if (!(ANNOUNCERS as readonly string[]).includes(fields.announcedBy)) {
     return malformed(`announcedBy must be one of ${ANNOUNCERS.join(', ')}`);
+  }
+
+  // The screen does not let this be chosen, so it names nothing a person
+  // could correct there.
+  if (fields.announcedBy === 'channel_page' && fields.datePrecision !== 'day') {
+    return malformed('datePrecision must be day when announcedBy is channel_page');
   }
 
   for (const source of fields.sources) {

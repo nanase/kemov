@@ -24,6 +24,8 @@ import {
   announcerLabel,
   emptyFormFields,
   formatCount,
+  needsNoSource,
+  precisionFixedBy,
   toFormFields,
   toRequestBody,
   type MilestoneFieldKey,
@@ -138,6 +140,14 @@ watch(
   },
 );
 
+// Choosing an announcer that holds the date to the day sets it so; the
+// month cannot then be chosen (the template disables it).
+const fixedPrecision = computed(() => precisionFixedBy(fields.value.announcedBy));
+
+watch(fixedPrecision, (precision) => {
+  if (precision !== null) fields.value.datePrecision = precision;
+});
+
 const milestoneId = computed(() => props.milestone?.milestoneId ?? null);
 const changedSincePublish = computed(
   () => props.milestone?.status === 'published' && isChangedSincePublish(props.pending, props.milestone.milestoneId),
@@ -206,9 +216,9 @@ async function checkSources(body: string): Promise<void> {
   const generation = ++checkGeneration;
   const sent = JSON.parse(body) as ReturnType<typeof sourceCheckBody>;
 
-  // Nothing to ask about: no source is never enough.
+  // Nothing to ask about: no source is enough only where none is needed.
   if (sent.urls.length === 0) {
-    judgement.value = { marks: [], enough: false };
+    judgement.value = { marks: [], enough: needsNoSource(sent.announcedBy) };
     return;
   }
 
@@ -435,7 +445,7 @@ const previewEvent = computed(() => {
               :aria-describedby="reasonIds('datePrecision')"
             >
               <option value="day">年月日</option>
-              <option value="month">年月</option>
+              <option value="month" :disabled="fixedPrecision === 'day'">年月</option>
             </select>
           </div>
         </div>

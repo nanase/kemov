@@ -104,6 +104,15 @@ describe('createMilestone', () => {
     expect((await create({ datePrecision: 'month', reachedDate: '2022-11' })).reachedDate).toEqual('2022-11');
   });
 
+  // #318: read off the channel page by a listener, to the day, with no source.
+  test('accepts a count read off the channel page, to the day and with no source', async () => {
+    expect(await create({ announcedBy: 'channel_page', sources: [] })).toMatchObject({
+      announcedBy: 'channel_page',
+      datePrecision: 'day',
+      sources: [],
+    });
+  });
+
   test('links a footprints event of kind milestone', async () => {
     const eventId = await insertEvent('milestone');
 
@@ -123,7 +132,12 @@ describe('createMilestone', () => {
     [{ subscriberCount: 0 }, '登録者数は 1 以上にしてください', 'subscriberCount must be greater than 0'],
     [{ subscriberCount: 1.5 }, '登録者数の形式が正しくありません', 'subscriberCount must be an integer'],
     [{ subscriberCount: '20000' }, '登録者数の形式が正しくありません', 'subscriberCount must be an integer'],
-    [{ announcedBy: 'fan' }, SAVE_FAILED, 'announcedBy must be one of member, official, listener'],
+    [{ announcedBy: 'fan' }, SAVE_FAILED, 'announcedBy must be one of member, official, listener, channel_page'],
+    [
+      { announcedBy: 'channel_page', datePrecision: 'month', reachedDate: '2022-11' },
+      SAVE_FAILED,
+      'datePrecision must be day when announcedBy is channel_page',
+    ],
     [{ eventId: '1' }, SAVE_FAILED, 'eventId must be an integer or null'],
     [{ eventId: 999 }, '関連する出来事が見つかりません。選び直してください', 'no footprints event 999'],
     [{ memo: 1 }, SAVE_FAILED, 'memo must be a string or null'],

@@ -102,7 +102,7 @@ export function publicMilestoneOf(
         announced_by: fields.announcedBy,
         event: event === null ? null : { event_id: event.eventId, title: event.title, start_date: event.startDate },
         sources:
-          fields.announcedBy === 'listener'
+          fields.announcedBy === 'listener' || fields.announcedBy === 'channel_page'
             ? []
             : fields.sources.map((source) => ({ url: source.url.trim(), title: source.title || null })),
       },

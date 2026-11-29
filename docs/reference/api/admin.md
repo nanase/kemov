@@ -325,7 +325,8 @@ JSON は `shape_version` と `channel_id` も持ちます。
 - `channelId` の行が `channel` にある
 - `reachedDate` が `datePrecision` の形（`YYYY-MM-DD` か `YYYY-MM`）に合っている
 - `subscriberCount` が 1 以上の整数
-- `announcedBy` が `member`・`official`・`listener` のどれか
+- `announcedBy` が `member`・`official`・`listener`・`channel_page` のどれか
+- `announcedBy` が `channel_page` なら、`datePrecision` が `day`
 - `eventId` をつなぐなら、その出来事があり、その `kind` が `milestone`
 - 出典の `url` が、ホストを持つ `https://` の URL で、ユーザー名とパスワードを含まない
 
@@ -346,7 +347,8 @@ JSON は `shape_version` と `channel_id` も持ちます。
 
 出典が足りる条件は次のとおりです。
 
-- 出典が 1 つ以上ある
+- `announcedBy` が `channel_page` なら、出典が無くても足りる（#318）
+- ほかは、出典が 1 つ以上ある
 - 数えるのは、保存で通る URL だけ（上の出典の `url` の条件）
 - `announcedBy` が `listener` なら、そのリスナーの投稿 1 つで足りる
 - `announcedBy` が `member` か `official` なら、あしあとと同じ条件（[出典のホワイトリスト](#出典のホワイトリスト)）に次を足したもので足りる
@@ -372,7 +374,7 @@ JSON は `shape_version` と `channel_id` も持ちます。
 
 公開の JSON は、あしあとの JSON とは別のファイルです。統計やメンバーのページが、あしあと全体を読まずに済むようにするためです。中身は、`publish` の版の中身と次の 2 点が違います。
 
-- `announced_by` が `listener` の節目は、`sources` を空にする
+- `announced_by` が `listener` か `channel_page` の節目は、`sources` を空にする
   - リスナーの投稿の URL は、版と管理サイトにだけ残す
 - `event_id` の代わりに `event` を持つ
   - `event` は `{ event_id, title, start_date }` で、年表に出ている出来事の姿を写す。あしあとの最新の `publication` が指す版までのうち、出来事ごとに最も新しい版から写す

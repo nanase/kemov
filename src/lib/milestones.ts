@@ -60,11 +60,23 @@ export const MILESTONE_MINOR = `細かい${MILESTONE_WORD}`;
 export const MILESTONE_START = '活動開始';
 
 /** Who announced it, as the card and the point's name say it. */
-export const ANNOUNCER_LABELS: Readonly<Record<MilestoneAnnouncer, string>> = {
+export const ANNOUNCER_LABELS: Readonly<Record<ShownAnnouncer, string>> = {
   member: '本人の公表',
   official: '公式の公表',
   listener: 'リスナーの投稿',
 };
+
+/** Who the public site can say announced a milestone. */
+export type ShownAnnouncer = Exclude<MilestoneAnnouncer, 'channel_page'>;
+
+/**
+ * Who the public site says announced a milestone - its label, its mark and
+ * whether its sources are shown. A count a listener read off the channel
+ * page is shown just as a listener's post is (the owner's call on #318).
+ */
+export function shownAnnouncer(announcedBy: MilestoneAnnouncer): ShownAnnouncer {
+  return announcedBy === 'channel_page' ? 'listener' : announcedBy;
+}
 
 /**
  * A count the way an announcement says it: `1万`, `1.5万`, `5,000`.
@@ -376,7 +388,7 @@ function pct(fraction: number): string {
 
 /** What a point is called for a reader who cannot see it. */
 export function pointName(milestone: SubscriberMilestone): string {
-  return `${milestone.reachedDate} ${countLabel(milestone.subscriberCount)}人 ${ANNOUNCER_LABELS[milestone.announcedBy]}`;
+  return `${milestone.reachedDate} ${countLabel(milestone.subscriberCount)}人 ${ANNOUNCER_LABELS[shownAnnouncer(milestone.announcedBy)]}`;
 }
 
 /**
