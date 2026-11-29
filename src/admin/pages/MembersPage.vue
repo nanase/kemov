@@ -32,6 +32,9 @@ import {
   pickerValue,
   reconcileOrder,
   sameOrder,
+  savedAfterListSave,
+  savedAfterRemove,
+  savedAfterRowSave,
   toFormFields,
   type ColorKey,
   type Member,
@@ -39,7 +42,7 @@ import {
   type MemberFormFields,
   type NewMemberFields,
 } from '../lib/members';
-import { clearDraft, draft, warnWhileDraft } from '../lib/members-draft';
+import { clearDraft, draft, listSave, startListSave, warnWhileDraft } from '../lib/members-draft';
 import { forgetPublicData, previewOpen } from '../lib/preview';
 import { showToast } from '../lib/toast';
 import { EDITING_TEXT } from '../lib/editing';
@@ -58,6 +61,15 @@ import { confirmDiscard, useUnsavedGuard } from '../lib/unsaved-guard';
 const saved = ref<Member[]>([]);
 const loading = ref(false);
 const loadError = ref<string | null>(null);
+
+/**
+ * Whether the screen knows the list (#323): it has been read since the screen
+ * opened, or a list 保存 from before told what it saved (`replaceSaved` sets
+ * it). Until then there is no list to count, add to or save - a read that
+ * failed is not a list with nobody in it - so the count and the rows are not
+ * shown, and 「＋ メンバーを追加」 and the toolbar's 保存 and 元に戻す are stopped.
+ */
+const listRead = ref(false);
 const selectedId = ref<string | null>(null);
 const detail = ref(false);
 
@@ -65,7 +77,9 @@ const detail = ref(false);
 const newForm = ref<NewMemberFields | null>(null);
 const fields = ref<MemberFormFields | null>(null);
 const saving = ref(false);
-const listSaving = ref(false);
+
+/** The list's 保存, from this screen or from the one before it was left and opened again (`listSave`). */
+const listSaving = computed(() => listSave.value !== null);
 
 /**
  * A row's 保存 or 削除, or the list's 保存, is under way. Nothing starts another
@@ -206,7 +220,8 @@ function discardEdit(): void {
 useUnsavedGuard(() => editDirty.value, discardEdit);
 
 // The one place a response writes `fields`: every read of the list (a save, the
-// list's 保存, 再読み込み, a delete) replaces `saved`, and so `selected`. What is
+// list's 保存, 再読み込み, a delete), and what a save or a delete sent ahead of
+// that read, replaces `saved` (`replaceSaved`), and so `selected`. What is
 // typed stays over the new values (`fieldsOnReload`); the only other writers
 // are the user's own typing and `discardEdit`, which they confirmed.
 watch(selected, (member, previous) => {
@@ -219,7 +234,52 @@ watch(selected, (member, previous) => {
 /** Only the latest `load` writes: a slower, older one must not put its list over a newer one's (and so reset the fields a list save put back). */
 const loadGate = createRequestGate();
 
+/**
+ * The screen has been left (#323). A request it sent can still be answered
+ * after that, and `draft` is shared with the screen opened next: a screen
+ * already left neither reconciles the draft with what it read or sent nor
+ * reads the list again. The screen open now does both for itself.
+ */
+let left = false;
+
+/**
+ * The one place the saved list is replaced: by a read of it, and - just before
+ * that read - by what a save or a 削除 the server took has made of it (#323),
+ * so that a read that fails still leaves the list and the edit panel at what
+ * was saved. A read that succeeds replaces it again, and what it says is the
+ * one shown. Either way the draft is reconciled with it here.
+ */
+function replaceSaved(members: Member[]): void {
+  if (left) return;
+
+  saved.value = members;
+  listRead.value = true;
+
+  // Unsaved changes survive a reload: the order is reconciled with whoever
+  // joined or left meanwhile rather than replaced by the saved one. A member
+  // somebody else has since added under the same id is the saved one now, so
+  // the unsaved copy goes - it would only be refused again.
+  const taken = new Set(savedIds.value);
+
+  draft.added = draft.added.filter((a) => !taken.has(a.channelId));
+
+  if (rowError.value !== null && !draft.added.some((a) => a.channelId === rowError.value?.channelId)) {
+    rowError.value = null;
+  }
+
+  if (draft.order !== null) {
+    draft.order = reconcileOrder(draft.order, [...savedIds.value, ...draft.added.map((a) => a.channelId)]);
+  }
+
+  // Not while 「新しいメンバー」 is open: that form is what the panel shows, and no row is chosen.
+  if (selectedId.value === null && newForm.value === null && rows.value.length > 0) {
+    selectedId.value = rows.value[0]!.channelId;
+  }
+}
+
 async function load(): Promise<void> {
+  if (left) return;
+
   const ticket = loadGate.start();
 
   loading.value = true;
@@ -230,28 +290,7 @@ async function load(): Promise<void> {
 
     if (!loadGate.isCurrent(ticket)) return;
 
-    saved.value = body.members;
-
-    // Unsaved changes survive a reload: the order is reconciled with whoever
-    // joined or left meanwhile rather than replaced by the saved one. A member
-    // somebody else has since added under the same id is the saved one now, so
-    // the unsaved copy goes - it would only be refused again.
-    const taken = new Set(savedIds.value);
-
-    draft.added = draft.added.filter((a) => !taken.has(a.channelId));
-
-    if (rowError.value !== null && !draft.added.some((a) => a.channelId === rowError.value?.channelId)) {
-      rowError.value = null;
-    }
-
-    if (draft.order !== null) {
-      draft.order = reconcileOrder(draft.order, [...savedIds.value, ...draft.added.map((a) => a.channelId)]);
-    }
-
-    // Not while 「新しいメンバー」 is open: that form is what the panel shows, and no row is chosen.
-    if (selectedId.value === null && newForm.value === null && rows.value.length > 0) {
-      selectedId.value = rows.value[0]!.channelId;
-    }
+    replaceSaved(body.members);
   } catch (error) {
     if (loadGate.isCurrent(ticket)) loadError.value = error instanceof AdminApiError ? error.message : String(error);
   } finally {
@@ -293,12 +332,15 @@ function selectRow(channelId: string): void {
   detail.value = true;
 }
 
+/** Returns while `locked`, as the edit panel's own buttons all do: the panel is inert then, and disabled is the second stop. */
 function back(): void {
+  if (locked.value) return;
+
   if (confirmDiscard()) detail.value = false;
 }
 
 function addMember(): void {
-  if (locked.value) return;
+  if (locked.value || !listRead.value) return;
 
   // A form already open is replaced by a blank one, and a member's typed changes go with it.
   if (!confirmDiscard()) return;
@@ -314,7 +356,7 @@ function addMember(): void {
 function addToList(): void {
   const member = newForm.value;
 
-  if (member === null || addBlocked.value) return;
+  if (locked.value || member === null || addBlocked.value) return;
 
   member.channelId = member.channelId.trim();
 
@@ -341,7 +383,7 @@ function addToList(): void {
 function removeAdded(): void {
   const id = selectedId.value;
 
-  if (id === null) return;
+  if (locked.value || id === null) return;
 
   draft.added = draft.added.filter((a) => a.channelId !== id);
   draft.order = orderedIds.value.filter((other) => other !== id);
@@ -359,8 +401,9 @@ function move(channelId: string, delta: -1 | 1): void {
   draft.order = moveId(orderedIds.value, channelId, delta);
 }
 
+/** Returns before the list is read too: the rows it would put back are not shown then. */
 function discard(): void {
-  if (locked.value) return;
+  if (locked.value || !listRead.value) return;
 
   clearDraft();
   listError.value = null;
@@ -414,9 +457,11 @@ function openErrorRow(): void {
 }
 
 async function saveList(): Promise<void> {
-  if (locked.value) return;
+  if (locked.value || !listRead.value) return;
 
-  listSaving.value = true;
+  const finish = startListSave();
+  let accepted: Member[] | null = null;
+
   listError.value = null;
   rowError.value = null;
   errorMessage.value = null;
@@ -424,13 +469,17 @@ async function saveList(): Promise<void> {
 
   for (const member of draft.added) normalizeColors(member);
 
+  const sent = savedAfterListSave(saved.value, draft.added, orderedIds.value);
+
   try {
     await putJson('/members', { add: draft.added, order: orderedIds.value });
+    accepted = sent;
     forgetPublicData();
     clearDraft();
+    replaceSaved(sent);
     await load();
 
-    // Saved either way; a read that failed leaves the list as it was read before.
+    // Saved either way; a read that failed leaves the list as it was sent.
     showToast(loadError.value === null ? '保存しました' : MEMBER_TEXT.savedReadFailed);
   } catch (error) {
     const channelId =
@@ -455,12 +504,26 @@ async function saveList(): Promise<void> {
       listError.value = error instanceof AdminApiError ? error.message : String(error);
     }
   } finally {
-    listSaving.value = false;
+    finish(accepted);
   }
+}
+
+/**
+ * A row's 保存 or 削除 answered 404 (#323): another screen deleted the member.
+ * It is taken out of the list, as a 削除 here would, and the list is read again.
+ */
+async function forgetGoneMember(channelId: string, toast: string): Promise<void> {
+  showToast(toast);
+  selectedId.value = null;
+  detail.value = false;
+  replaceSaved(savedAfterRemove(saved.value, channelId));
+  await load();
 }
 
 async function save(): Promise<void> {
   if (locked.value || selectedId.value === null || fields.value === null) return;
+
+  const channelId = selectedId.value;
 
   saving.value = true;
   errorMessage.value = null;
@@ -468,13 +531,18 @@ async function save(): Promise<void> {
 
   normalizeColors(fields.value);
 
+  const sent = { ...fields.value };
+
   try {
-    await putJson(`/members/${encodeURIComponent(selectedId.value)}`, fields.value);
+    await putJson(`/members/${encodeURIComponent(channelId)}`, sent);
     forgetPublicData();
+    replaceSaved(savedAfterRowSave(saved.value, channelId, sent));
     await load();
     showToast(loadError.value === null ? '保存しました' : MEMBER_TEXT.savedReadFailed);
   } catch (error) {
-    if (error instanceof AdminApiError) {
+    if (error instanceof AdminApiError && error.status === 404) {
+      await forgetGoneMember(channelId, MEMBER_TEXT.goneOnSave);
+    } else if (error instanceof AdminApiError) {
       errorMessage.value = error.message;
       errorField.value = fieldForSaveError(errorDetail(error));
     } else {
@@ -488,20 +556,25 @@ async function save(): Promise<void> {
 async function removeSaved(): Promise<void> {
   if (locked.value || selectedId.value === null) return;
 
+  const channelId = selectedId.value;
+
   saving.value = true;
   errorMessage.value = null;
 
   try {
-    await deleteJson(`/members/${encodeURIComponent(selectedId.value)}`);
+    await deleteJson(`/members/${encodeURIComponent(channelId)}`);
     forgetPublicData();
     selectedId.value = null;
     detail.value = false;
+    replaceSaved(savedAfterRemove(saved.value, channelId));
     await load();
     showToast(loadError.value === null ? MEMBER_TEXT.removed : MEMBER_TEXT.removedReadFailed);
   } catch (error) {
     confirmingRemove.value = false;
 
-    if (error instanceof AdminApiError && error.status === 409) {
+    if (error instanceof AdminApiError && error.status === 404) {
+      await forgetGoneMember(channelId, MEMBER_TEXT.goneOnRemove);
+    } else if (error instanceof AdminApiError && error.status === 409) {
       showToast(MEMBER_TEXT.hasRecords);
     } else {
       errorMessage.value = error instanceof AdminApiError ? error.message : String(error);
@@ -509,6 +582,20 @@ async function removeSaved(): Promise<void> {
   } finally {
     saving.value = false;
   }
+}
+
+/** 削除: asks to confirm. Returns while `locked`, as the rest of the edit panel's buttons do. */
+function askToRemove(): void {
+  if (locked.value) return;
+
+  confirmingRemove.value = true;
+}
+
+/** キャンセル: takes 削除's question back. Returns while `locked`, as `askToRemove` does. */
+function cancelRemove(): void {
+  if (locked.value) return;
+
+  confirmingRemove.value = false;
 }
 
 /** A nullable text column: an empty box is null, not the empty string the server would refuse. */
@@ -552,10 +639,29 @@ let stopWarning = (): void => {};
 
 onMounted(() => {
   stopWarning = warnWhileDraft(() => dirty.value);
-  void load();
+
+  const pending = listSave.value;
+
+  if (pending === null) {
+    void load();
+    return;
+  }
+
+  // The list's 保存 from before this screen was left is still under way (#323).
+  // The list is read only once it is answered: a read sent now could be newer
+  // than what the save sent, and would then be put back to it. Meanwhile the
+  // screen looks as it does while the list is read - no count, no rows.
+  void pending.then((sent) => {
+    if (sent !== null) replaceSaved(sent);
+
+    return load();
+  });
 });
 
-onBeforeUnmount(() => stopWarning());
+onBeforeUnmount(() => {
+  left = true;
+  stopWarning();
+});
 
 useCrumbDetail(() => (newForm.value ? MEMBER_TEXT.addHeading : activeFields.value ? activeName.value : null));
 
@@ -573,16 +679,17 @@ const MemberPreview = defineAsyncComponent(() => import('../components/previews/
         <HelpLink section="members" />
         <span v-if="dirty" class="chip waiting">{{ EDITING_TEXT.unsaved }}</span>
         <span class="grow"></span>
-        <span class="sub num">{{ rows.length }} 人</span>
+        <!-- Not before the list is read: a read that failed, or one not answered yet, is not a list of nobody. -->
+        <span v-if="listRead" class="sub num">{{ rows.length }} 人</span>
         <!-- Always there, unsaved changes or not: a 409 from 保存 says to reload, and the draft is kept across it. -->
         <button class="btn quiet" type="button" :disabled="locked" @click="reload">再読み込み</button>
         <template v-if="dirty">
-          <button class="btn quiet" type="button" :disabled="locked" @click="discard">
+          <button class="btn quiet" type="button" :disabled="locked || !listRead" @click="discard">
             {{ MEMBER_TEXT.discard }}
           </button>
-          <button class="btn primary" type="button" :disabled="locked" @click="saveList">保存</button>
+          <button class="btn primary" type="button" :disabled="locked || !listRead" @click="saveList">保存</button>
         </template>
-        <button class="btn" type="button" :disabled="locked" @click="addMember">＋ メンバーを追加</button>
+        <button class="btn" type="button" :disabled="locked || !listRead" @click="addMember">＋ メンバーを追加</button>
       </div>
       <div class="scroller">
         <div v-if="loadError" class="empty-note">
@@ -603,7 +710,7 @@ const MemberPreview = defineAsyncComponent(() => import('../components/previews/
             </button>
           </div>
         </div>
-        <table class="grid">
+        <table v-if="listRead" class="grid">
           <thead>
             <tr>
               <th>順</th>
@@ -866,7 +973,7 @@ const MemberPreview = defineAsyncComponent(() => import('../components/previews/
           <button
             class="btn primary"
             type="button"
-            :disabled="addBlocked"
+            :disabled="locked || addBlocked"
             :aria-describedby="addBlocked ? LOOKUP_ID : undefined"
             @click="addToList"
           >
@@ -874,24 +981,26 @@ const MemberPreview = defineAsyncComponent(() => import('../components/previews/
           </button>
         </template>
         <template v-else-if="selectedAdded">
-          <button class="btn danger" type="button" @click="removeAdded">{{ MEMBER_TEXT.removeAdded }}</button>
+          <button class="btn danger" type="button" :disabled="locked" @click="removeAdded">
+            {{ MEMBER_TEXT.removeAdded }}
+          </button>
         </template>
         <template v-else>
-          <button class="btn primary" type="button" :disabled="saving" @click="save">保存</button>
+          <button class="btn primary" type="button" :disabled="locked" @click="save">保存</button>
         </template>
-        <button class="btn back quiet" type="button" @click="back">← 一覧</button>
+        <button class="btn back quiet" type="button" :disabled="locked" @click="back">← 一覧</button>
         <template v-if="selected && !newForm">
           <span class="grow"></span>
           <span class="foot-sep" aria-hidden="true"></span>
           <template v-if="confirmingRemove">
-            <button class="btn danger" type="button" :disabled="saving" @click="removeSaved">
+            <button class="btn danger" type="button" :disabled="locked" @click="removeSaved">
               {{ MEMBER_TEXT.removeConfirm }}
             </button>
-            <button class="btn quiet" type="button" @click="confirmingRemove = false">
+            <button class="btn quiet" type="button" :disabled="locked" @click="cancelRemove">
               {{ MEMBER_TEXT.removeCancel }}
             </button>
           </template>
-          <button v-else class="btn danger" type="button" :disabled="saving" @click="confirmingRemove = true">
+          <button v-else class="btn danger" type="button" :disabled="locked" @click="askToRemove">
             {{ MEMBER_TEXT.remove }}
           </button>
         </template>

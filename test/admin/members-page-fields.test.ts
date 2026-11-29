@@ -6,9 +6,10 @@ import { resolve } from 'node:path';
  * What writes the edit panel's `fields` in MembersPage.vue (#286). A response
  * must never write saved values over what is typed, and the way to keep that
  * true is to have one place a response can write them - `watch(selected)`,
- * through `fieldsOnReload`, which every read of the list reaches by replacing
- * `saved`. A second place that assigns `fields` would be a path nothing has
- * checked, so this fails until it is added here on purpose.
+ * through `fieldsOnReload`, which every read of the list, and what a save or
+ * a 削除 sent ahead of it, reaches by replacing `saved`. A second place that
+ * assigns `fields` would be a path nothing has checked, so this fails until it
+ * is added here on purpose.
  *
  * Read from disk: what is counted is where the source writes, which no click
  * shows.
@@ -37,7 +38,8 @@ describe('MembersPage.vue fields', () => {
     );
   });
 
-  test('the saved list is replaced in one place, so no read of it can skip the rule', () => {
+  // `replaceSaved`: a read of the list, and what a save or a 削除 sent ahead of that read (#323), both go through it.
+  test('the saved list is replaced in one place, so neither a read of it nor what a save sent can skip the rule', () => {
     expect([...page.matchAll(/\bsaved\.value\s*=(?!=)/g)]).toHaveLength(1);
   });
 

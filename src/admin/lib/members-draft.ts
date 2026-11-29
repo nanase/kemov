@@ -1,6 +1,6 @@
-import { reactive } from 'vue';
+import { reactive, shallowRef } from 'vue';
 
-import type { NewMemberFields } from './members';
+import type { Member, NewMemberFields } from './members';
 
 /**
  * The メンバー list's unsaved changes (#211): the members added and the order
@@ -28,6 +28,32 @@ export function clearDraft(): void {
 /** Whether the draft holds anything, as far as can be told without the saved order: an order moved back to it still counts. */
 function hasDraft(): boolean {
   return draft.added.length > 0 || draft.order !== null;
+}
+
+/**
+ * The list's 保存 while it is under way (#323), kept here rather than on the
+ * screen for the same reason as `draft`: the screen can be left and opened
+ * again before it is answered, and the screen opened again must neither send
+ * the same members a second time nor go on showing them as unsaved. It
+ * resolves once the save is answered, with the saved list as it was sent, or
+ * null when the save was refused.
+ */
+export const listSave = shallowRef<Promise<Member[] | null> | null>(null);
+
+/**
+ * Marks the list's 保存 as under way, until the returned function is called
+ * with how it ended: what `savedAfterListSave` made of the sent list, or null.
+ */
+export function startListSave(): (sent: Member[] | null) => void {
+  let finish!: (sent: Member[] | null) => void;
+  const answered = new Promise<Member[] | null>((resolve) => (finish = resolve));
+
+  listSave.value = answered;
+
+  return (sent) => {
+    if (listSave.value === answered) listSave.value = null;
+    finish(sent);
+  };
 }
 
 let unsaved: () => boolean = hasDraft;
