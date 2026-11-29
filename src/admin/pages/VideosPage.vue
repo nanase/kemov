@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue';
 
 import HelpLink from '../components/HelpLink.vue';
+import SortHeader from '../components/SortHeader.vue';
 import SplitHandle from '../components/SplitHandle.vue';
 import { AdminApiError, deleteJson, errorDetail, getJson, putJson } from '../lib/api';
 import { useCrumbDetail } from '../lib/crumb';
@@ -14,11 +15,15 @@ import {
   toOverrideFormFields,
   TYPE_LABEL,
   TYPES,
+  VIDEO_SORT,
+  videosQuery,
   type CollectedVideo,
   type OverrideFieldKey,
   type OverrideFormFields,
   type VideoOverride,
+  type VideoSortKey,
 } from '../lib/videos';
+import { nextSort } from '../lib/table-sort';
 import { showToast } from '../lib/toast';
 import { previewOpen } from '../lib/preview';
 
@@ -37,6 +42,8 @@ const overrideByVideoId = ref<Map<string, VideoOverride>>(new Map());
 const loading = ref(false);
 const loadError = ref<string | null>(null);
 const q = ref('');
+// The worker sorts (#322): it answers only the first page of the order asked for.
+const sort = ref(VIDEO_SORT);
 
 const selectedId = ref<string | null>(null);
 const detail = ref(false);
@@ -85,8 +92,7 @@ async function load(): Promise<void> {
   const requestId = ++loadRequestId;
 
   try {
-    const query = q.value.trim() === '' ? '' : `?q=${encodeURIComponent(q.value.trim())}`;
-    const body = await getJson<{ videos: CollectedVideo[] }>(`/videos${query}`);
+    const body = await getJson<{ videos: CollectedVideo[] }>(`/videos${videosQuery(q.value, sort.value)}`);
 
     // Before videos.value changes, not after: that assignment is what fires
     // watch(selected, ...) below (selected depends on videos.value), and
@@ -187,6 +193,11 @@ watch(q, () => {
   searchTimer = setTimeout(load, 300);
 });
 
+function sortBy(key: VideoSortKey): void {
+  sort.value = nextSort(sort.value, key);
+  void load();
+}
+
 onMounted(load);
 
 useCrumbDetail(() => (selected.value ? (selectedOverride.value?.title ?? selected.value.title) : null));
@@ -217,11 +228,11 @@ const VideoPreview = defineAsyncComponent(() => import('../components/previews/V
         <table class="grid">
           <thead>
             <tr>
-              <th>タイトル</th>
-              <th>公開</th>
-              <th>種別</th>
-              <th>公開状況</th>
-              <th>上書き</th>
+              <SortHeader column="title" :sort="sort" @sort="sortBy">タイトル</SortHeader>
+              <SortHeader column="publishedAt" :sort="sort" @sort="sortBy">公開</SortHeader>
+              <SortHeader column="type" :sort="sort" @sort="sortBy">種別</SortHeader>
+              <SortHeader column="availability" :sort="sort" @sort="sortBy">公開状況</SortHeader>
+              <SortHeader column="override" :sort="sort" @sort="sortBy">上書き</SortHeader>
             </tr>
           </thead>
           <tbody>

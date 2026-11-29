@@ -5,6 +5,9 @@
  * be tested without touching the DOM.
  */
 
+import { statusRank } from './publishing';
+import { rankOf, type SortColumns, type SortState } from './table-sort';
+
 /** `worker/src/admin/footprints.ts`'s own `KINDS`, in the same order, with the label the mock gives each one. */
 export const KINDS: readonly { value: string; label: string }[] = [
   { value: 'project', label: 'プロジェクト' },
@@ -34,6 +37,23 @@ export const STATUS_OPTIONS: readonly { value: string; label: string }[] = [
 export function kindLabel(kind: string): string {
   return KINDS.find((k) => k.value === kind)?.label ?? kind;
 }
+
+const kindRank = rankOf(KINDS.map((k) => k.value));
+
+export type FootprintsSortKey = 'status' | 'date' | 'kind' | 'title' | 'sources' | 'eventId';
+
+/** The table's columns that sort (#322). メンバー holds several members to a row, and does not. */
+export const FOOTPRINTS_COLUMNS: SortColumns<FootprintsEvent, FootprintsSortKey> = {
+  status: { value: (e) => statusRank(e.status) },
+  date: { value: (e) => e.startDate },
+  kind: { value: (e) => kindRank(e.kind) },
+  title: { value: (e) => e.title, text: true },
+  sources: { value: (e) => e.sources.length },
+  eventId: { value: (e) => e.eventId },
+};
+
+/** The order the worker answers in, `ORDER BY start_date, event_id`. */
+export const FOOTPRINTS_SORT: SortState<FootprintsSortKey> = { key: 'date', dir: 'asc' };
 
 /** `GET /admin/api/footprints/events`'s own query string for a status/title-substring pair - '' when neither narrows anything. */
 export function footprintsQuery(status: string, q: string): string {

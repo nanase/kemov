@@ -6,6 +6,7 @@ import BulkPublishBar from '../components/BulkPublishBar.vue';
 import BulkPublishOutcome from '../components/BulkPublishOutcome.vue';
 import HelpLink from '../components/HelpLink.vue';
 import RepublishBand from '../components/RepublishBand.vue';
+import SortHeader from '../components/SortHeader.vue';
 import SubscriberMilestoneInspector from '../components/SubscriberMilestoneInspector.vue';
 import { AdminApiError, getJson, postJson } from '../lib/api';
 import type { FootprintsEvent, FootprintsMember } from '../lib/footprints';
@@ -15,8 +16,11 @@ import {
   announcerLabel,
   formatCount,
   linkableEvents,
+  milestonesColumns,
   milestonesQuery,
+  MILESTONES_SORT,
   STATUS_OPTIONS,
+  type MilestonesSortKey,
   type SubscriberMilestone,
 } from '../lib/subscriber-milestones';
 import { SAVE_TOAST } from '../lib/editing';
@@ -36,6 +40,7 @@ import {
 import type { BulkPublishAnswer } from '../lib/bulk-publish-answer';
 import { milestonesBandText } from '../lib/republish';
 import type { MilestonesPending } from '../lib/subscriber-milestones-publish';
+import { nextSort, sortRows } from '../lib/table-sort';
 import { showToast } from '../lib/toast';
 import { confirmDiscard } from '../lib/unsaved-guard';
 
@@ -117,6 +122,24 @@ function eventTitle(eventId: number): string {
   return events.value.find((e) => e.eventId === eventId)?.title ?? `event_id ${eventId}`;
 }
 
+// The rows in the order the table shows them (#322). The ticks and the
+// selection are by key, and the rest reads `milestones` in the worker's order.
+const sort = ref(MILESTONES_SORT);
+const sorted = computed(() =>
+  sortRows(
+    milestones.value,
+    milestonesColumns(
+      members.value.map((m) => m.channelId),
+      eventTitle,
+    ),
+    sort.value,
+  ),
+);
+
+function sortBy(key: MilestonesSortKey): void {
+  sort.value = nextSort(sort.value, key);
+}
+
 // See FootprintsPage.vue: a slower response for a filter no longer selected
 // must not overwrite a faster one for the filter that is.
 let loadGeneration = 0;
@@ -148,7 +171,7 @@ async function load(): Promise<void> {
     if (selectedId.value === null && !adding.value && milestones.value.length > 0) {
       const requested = milestones.value.find((m) => m.milestoneId === requestedId);
 
-      selectedId.value = (requested ?? milestones.value[0]!).milestoneId;
+      selectedId.value = (requested ?? sorted.value[0]!).milestoneId;
       if (requested !== undefined) detail.value = true;
     }
 
@@ -252,7 +275,7 @@ function back(): void {
 
   if (adding.value) {
     adding.value = false;
-    selectedId.value = milestones.value[0]?.milestoneId ?? null;
+    selectedId.value = sorted.value[0]?.milestoneId ?? null;
   }
 }
 
@@ -280,7 +303,7 @@ async function created(milestoneId: number): Promise<void> {
     openRow(milestoneId);
     showToast(SAVE_TOAST.saveDraft);
   } else {
-    selectedId.value = milestones.value[0]?.milestoneId ?? null;
+    selectedId.value = sorted.value[0]?.milestoneId ?? null;
     detail.value = false;
     showToast(`${SAVE_TOAST.saveDraft}（現在の絞り込みでは非表示）`);
   }
@@ -400,19 +423,19 @@ onMounted(() => {
                   @change="ticked = toggleAll(ticked, milestones, keyOf)"
                 />
               </th>
-              <th>状態</th>
-              <th>達成日</th>
-              <th>メンバー</th>
-              <th>登録者数</th>
-              <th>公表者</th>
-              <th>出典</th>
-              <th>関連する出来事</th>
-              <th>milestone_id</th>
+              <SortHeader column="status" :sort="sort" @sort="sortBy">状態</SortHeader>
+              <SortHeader column="reachedDate" :sort="sort" @sort="sortBy">達成日</SortHeader>
+              <SortHeader column="member" :sort="sort" @sort="sortBy">メンバー</SortHeader>
+              <SortHeader column="count" :sort="sort" @sort="sortBy">登録者数</SortHeader>
+              <SortHeader column="announcedBy" :sort="sort" @sort="sortBy">公表者</SortHeader>
+              <SortHeader column="sources" :sort="sort" @sort="sortBy">出典</SortHeader>
+              <SortHeader column="event" :sort="sort" @sort="sortBy">関連する出来事</SortHeader>
+              <SortHeader column="milestoneId" :sort="sort" @sort="sortBy">milestone_id</SortHeader>
             </tr>
           </thead>
           <tbody>
             <tr
-              v-for="m in milestones"
+              v-for="m in sorted"
               :key="m.milestoneId"
               :aria-selected="m.milestoneId === selectedId"
               tabindex="0"

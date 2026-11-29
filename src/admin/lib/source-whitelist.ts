@@ -1,5 +1,6 @@
 import { AdminApiError } from './api';
 import { jstClock } from './snapshots';
+import type { SortColumns, SortState } from './table-sort';
 
 /**
  * Pure logic for the 出典ホワイトリスト screen (#175) - what `GET /admin/api/
@@ -55,3 +56,19 @@ export function addErrorMessage(error: unknown): string {
 export function savedToast(done: string, timelineCurrent: boolean): string {
   return timelineCurrent ? done : '本番の年表への反映に失敗しました';
 }
+
+export type WhitelistSortKey = 'prefix' | 'note' | 'createdAt';
+
+/**
+ * The table's columns that sort (#322). メモ sorts by the note as saved, not
+ * the text being typed into it, so a row does not move while it is typed in;
+ * an entry with none goes last both ways.
+ */
+export const WHITELIST_COLUMNS: SortColumns<SourceWhitelistEntry, WhitelistSortKey> = {
+  prefix: { value: (e) => e.prefix },
+  note: { value: (e) => e.note, text: true },
+  createdAt: { value: (e) => e.createdAt },
+};
+
+/** The order the worker answers in, the order the entries were added. */
+export const WHITELIST_SORT: SortState<WhitelistSortKey> = { key: 'createdAt', dir: 'asc' };

@@ -3,6 +3,8 @@
  * `GET /admin/api/publications` (added alongside this screen).
  */
 
+import { rankOf, type SortColumns, type SortState } from './table-sort';
+
 export interface RevisionListItem {
   revisionId: number;
   entity: string;
@@ -72,13 +74,26 @@ export interface RevisionFilters {
   to: string | null;
 }
 
-export function revisionsQuery(filters: RevisionFilters): string {
+export type RevisionSortKey = 'createdAt' | 'entity' | 'entityKey' | 'action' | 'createdVia';
+
+/**
+ * The history is sorted by the worker (#322): it answers a page of the
+ * newest rows, and sorting that page on the screen would sort the page, not
+ * the history. Newest first is the worker's own default.
+ */
+export const REVISION_SORT: SortState<RevisionSortKey> = { key: 'createdAt', dir: 'desc' };
+
+export function revisionsQuery(filters: RevisionFilters, sort: SortState<RevisionSortKey> = REVISION_SORT): string {
   const params = new URLSearchParams();
 
   if (filters.entity !== null) params.set('entity', filters.entity);
   if (filters.action !== null) params.set('action', filters.action);
   if (filters.from !== null) params.set('from', filters.from);
   if (filters.to !== null) params.set('to', filters.to);
+  if (sort.key !== REVISION_SORT.key || sort.dir !== REVISION_SORT.dir) {
+    params.set('sort', sort.key);
+    params.set('dir', sort.dir);
+  }
 
   const qs = params.toString();
 
@@ -101,3 +116,18 @@ export function formatBytes(byteLength: number): string {
 
   return `${text} ${UNITS[unit]}`;
 }
+
+const targetRank = rankOf(Object.keys(TARGET_LABEL));
+
+export type PublicationSortKey = 'publishedAt' | 'target' | 'objectKey' | 'size';
+
+/** 公開の記録's columns (#322), sorted on the screen: the worker answers it whole, up to 200 rows. */
+export const PUBLICATION_COLUMNS: SortColumns<Publication, PublicationSortKey> = {
+  publishedAt: { value: (p) => p.publishedAt },
+  target: { value: (p) => targetRank(p.target) },
+  objectKey: { value: (p) => p.objectKey },
+  size: { value: (p) => p.byteLength },
+};
+
+/** The order the worker answers in, newest first. */
+export const PUBLICATION_SORT: SortState<PublicationSortKey> = { key: 'publishedAt', dir: 'desc' };

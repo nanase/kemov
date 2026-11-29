@@ -1,6 +1,7 @@
 import { byteLength } from '../lib/backup';
 import type { Env } from '../lib/env';
 import { jsonResponse } from '../lib/json';
+import { rankSql, readListSort, type ListDir } from '../lib/list-sort';
 import { LOAD_FAILED, MEMBER_NOT_FOUND_TEXT, QUERY_TOO_LONG_TEXT, refusal, refuse } from '../lib/refusal';
 
 /**
@@ -24,6 +25,23 @@ const DEFAULT_LIMIT = 50;
 // D1's LIKE/GLOB pattern length limit is 50 bytes of UTF-8, checked against
 // the escaped, `%`-wrapped pattern this function actually sends.
 const D1_LIKE_PATTERN_BYTE_LIMIT = 50;
+
+// The 配信・動画 screen's columns (#322). A kind sorts by the order its CHECK
+// lists it in, which is the screen's too; equal values keep the list's own
+// order, newest first.
+const VIDEO_SORTS = ['title', 'publishedAt', 'type', 'availability', 'override'] as const;
+
+type VideoSort = (typeof VIDEO_SORTS)[number];
+
+const VIDEO_ORDER: Record<VideoSort, (dir: ListDir) => string> = {
+  title: (dir) => `title ${dir}`,
+  publishedAt: (dir) => `published_at ${dir}`,
+  // A video not yet classified has no type, and goes last both ways.
+  type: (dir) => `type IS NULL, ${rankSql('type', ['video', 'streaming', 'shorts'])} ${dir}`,
+  availability: (dir) => `${rankSql('availability', ['public', 'membership', 'private', 'unavailable'])} ${dir}`,
+  // The column is empty for a video with no override, and an empty cell goes last both ways.
+  override: () => 'NOT EXISTS (SELECT 1 FROM video_override o WHERE o.video_id = video.video_id)',
+};
 
 interface VideoRow {
   video_id: string;
@@ -50,15 +68,23 @@ async function overriddenVideoIds(env: Env, videoIds: readonly string[]): Promis
 }
 
 /**
- * GET /admin/api/videos - `q` (a substring of `title`), `channelId` and
- * `limit` (default 50, refused above 100), all optional.
+ * GET /admin/api/videos - `q` (a substring of `title`), `channelId`,
+ * `limit` (default 50, refused above 100) and `sort`/`dir` (default
+ * newest published first), all optional. The whole list is sorted before
+ * the page is taken, so the page is the first of that order.
  */
 export async function listVideos(
   env: Env,
   q: string | null,
   channelId: string | null,
   limitParam: string | null,
+  sortParam: string | null = null,
+  dirParam: string | null = null,
 ): Promise<Response> {
+  const sort = readListSort(sortParam, dirParam, VIDEO_SORTS, { key: 'publishedAt', dir: 'desc' });
+
+  if (sort instanceof Response) return sort;
+
   if (channelId !== null) {
     const known = await env.DB.prepare('SELECT 1 FROM channel WHERE channel_id = ?1').bind(channelId).first();
 
@@ -105,7 +131,7 @@ export async function listVideos(
   const { results } = await env.DB.prepare(
     `SELECT video_id, channel_id, title, published_at, type, availability
        FROM video ${where}
-      ORDER BY published_at DESC
+      ORDER BY ${VIDEO_ORDER[sort.key](sort.dir)}, published_at DESC, video_id
       LIMIT ?${params.length}`,
   )
     .bind(...params)

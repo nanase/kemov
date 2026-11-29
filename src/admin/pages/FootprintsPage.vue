@@ -7,6 +7,7 @@ import BulkPublishOutcome from '../components/BulkPublishOutcome.vue';
 import FootprintsInspector from '../components/FootprintsInspector.vue';
 import HelpLink from '../components/HelpLink.vue';
 import RepublishBand from '../components/RepublishBand.vue';
+import SortHeader from '../components/SortHeader.vue';
 import { AdminApiError, getJson, postJson } from '../lib/api';
 import {
   allTicked,
@@ -22,12 +23,15 @@ import {
 import type { BulkPublishAnswer } from '../lib/bulk-publish-answer';
 import { SAVE_TOAST } from '../lib/editing';
 import {
+  FOOTPRINTS_COLUMNS,
+  FOOTPRINTS_SORT,
   footprintsQuery,
   kindLabel,
   STATUS_OPTIONS,
   withKeptRow,
   type FootprintsEvent,
   type FootprintsMember,
+  type FootprintsSortKey,
 } from '../lib/footprints';
 import type { FootprintsPending } from '../lib/footprints-publish';
 import { isShortOfSources, useWhitelist, SOURCE_TEXT } from '../lib/footprints-sources';
@@ -36,6 +40,7 @@ import { liveMarkFor } from '../lib/publishing';
 import { footprintsBandText } from '../lib/republish';
 import { countText } from '../lib/list-count';
 import { useListTotal } from '../lib/list-total';
+import { nextSort, sortRows } from '../lib/table-sort';
 import { showToast } from '../lib/toast';
 import { confirmDiscard } from '../lib/unsaved-guard';
 
@@ -102,6 +107,15 @@ function keptOnly(e: FootprintsEvent): boolean {
   if (e.eventId !== keptId.value) return false;
 
   return !answeredIds.value.has(e.eventId) || (shortOnlyApplied.value && !isShortOfSources(e, whitelist.value));
+}
+
+// The rows in the order the table shows them (#322): every other list here -
+// the ticks, the count, the kept row's place - is by key, or in the worker's order.
+const sort = ref(FOOTPRINTS_SORT);
+const sorted = computed(() => sortRows(shown.value, FOOTPRINTS_COLUMNS, sort.value));
+
+function sortBy(key: FootprintsSortKey): void {
+  sort.value = nextSort(sort.value, key);
 }
 
 const matchedCount = computed(() => shown.value.filter((e) => !keptOnly(e)).length);
@@ -177,7 +191,7 @@ async function load(): Promise<void> {
     if (selectedId.value === null && !adding.value && shown.value.length > 0) {
       const requested = shown.value.find((e) => e.eventId === requestedId);
 
-      selectedId.value = (requested ?? shown.value[0]!).eventId;
+      selectedId.value = (requested ?? sorted.value[0]!).eventId;
       // Unlike the default above, a row asked for by name is opened, so a
       // narrow screen lands on its edit panel rather than on the table.
       if (requested !== undefined) detail.value = true;
@@ -300,7 +314,7 @@ function back(): void {
 
   if (adding.value) {
     adding.value = false;
-    selectedId.value = shown.value[0]?.eventId ?? null;
+    selectedId.value = sorted.value[0]?.eventId ?? null;
   }
 }
 
@@ -332,7 +346,7 @@ function toggleShortOnly(): void {
   shortOnly.value = !shortOnly.value;
 
   if (!adding.value && !shown.value.some((e) => e.eventId === selectedId.value)) {
-    selectedId.value = shown.value[0]?.eventId ?? null;
+    selectedId.value = sorted.value[0]?.eventId ?? null;
     detail.value = false;
   }
 }
@@ -367,7 +381,7 @@ async function created(eventId: number): Promise<void> {
     openRow(eventId);
     showToast(SAVE_TOAST.saveDraft);
   } else {
-    selectedId.value = shown.value[0]?.eventId ?? null;
+    selectedId.value = sorted.value[0]?.eventId ?? null;
     detail.value = false;
     showToast(`${SAVE_TOAST.saveDraft}（現在の絞り込みでは非表示）`);
   }
@@ -502,18 +516,18 @@ onMounted(() => {
                   @change="ticked = toggleAll(ticked, shown, keyOf)"
                 />
               </th>
-              <th>状態</th>
-              <th>日付</th>
-              <th>種類</th>
-              <th>タイトル</th>
+              <SortHeader column="status" :sort="sort" @sort="sortBy">状態</SortHeader>
+              <SortHeader column="date" :sort="sort" @sort="sortBy">日付</SortHeader>
+              <SortHeader column="kind" :sort="sort" @sort="sortBy">種類</SortHeader>
+              <SortHeader column="title" :sort="sort" @sort="sortBy">タイトル</SortHeader>
               <th>メンバー</th>
-              <th>出典</th>
-              <th>event_id</th>
+              <SortHeader column="sources" :sort="sort" @sort="sortBy">出典</SortHeader>
+              <SortHeader column="eventId" :sort="sort" @sort="sortBy">event_id</SortHeader>
             </tr>
           </thead>
           <tbody>
             <tr
-              v-for="e in shown"
+              v-for="e in sorted"
               :key="e.eventId"
               :aria-selected="e.eventId === selectedId"
               tabindex="0"

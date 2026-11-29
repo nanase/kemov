@@ -7,6 +7,8 @@
  * cleared to nothing must delete it instead of sending that PUT).
  */
 
+import type { SortState } from './table-sort';
+
 /** `present()`'s own shape in `worker/src/admin/videos.ts`. */
 export interface CollectedVideo {
   videoId: string;
@@ -74,4 +76,28 @@ export function fieldForSaveError(detail: string): OverrideFieldKey | null {
   }
 
   return null;
+}
+
+export type VideoSortKey = 'title' | 'publishedAt' | 'type' | 'availability' | 'override';
+
+/**
+ * The list is sorted by the worker (#322): it answers the first 50 videos of
+ * the order asked for, and sorting those on the screen would not reach the
+ * rest. Newest first is the worker's own default.
+ */
+export const VIDEO_SORT: SortState<VideoSortKey> = { key: 'publishedAt', dir: 'desc' };
+
+/** `GET /admin/api/videos`'s query string for a title substring and a sort - '' when neither changes anything. */
+export function videosQuery(q: string, sort: SortState<VideoSortKey> = VIDEO_SORT): string {
+  const params = new URLSearchParams();
+
+  if (q.trim() !== '') params.set('q', q.trim());
+  if (sort.key !== VIDEO_SORT.key || sort.dir !== VIDEO_SORT.dir) {
+    params.set('sort', sort.key);
+    params.set('dir', sort.dir);
+  }
+
+  const qs = params.toString();
+
+  return qs === '' ? '' : `?${qs}`;
 }

@@ -93,6 +93,48 @@ describe('listRevisions', () => {
     expect(limited.revisions.length).toEqual(2);
     expect((await listRevisions(env, null, null, null, null, '201')).status).toEqual(400);
   });
+
+  describe('sort and dir', () => {
+    async function keys(sort: string | null, dir: string | null, limit: string | null = null): Promise<string[]> {
+      const response = await listRevisions(env, null, null, null, null, limit, sort, dir);
+      const body = (await response.json()) as { revisions: { entityKey: string }[] };
+
+      return body.revisions.map((r) => r.entityKey);
+    }
+
+    test('sorts the whole history before taking the page, not the page alone', async () => {
+      for (let i = 0; i < 3; i++) await insertRevision('channel', `UC${i}`, 'save', {}, `2026-09-10T00:0${i}:00Z`);
+
+      expect(await keys('createdAt', 'asc', '1')).toEqual(['UC0']);
+      expect(await keys('createdAt', 'desc', '1')).toEqual(['UC2']);
+    });
+
+    test('sorts entity and action by the order they are defined in, newest first among equals', async () => {
+      await insertRevision('subscriber_milestone', 'm', 'delete', null, '2026-09-10T00:00:00Z');
+      await insertRevision('footprints_event', 'f-old', 'save', {}, '2026-09-10T00:01:00Z');
+      await insertRevision('footprints_event', 'f-new', 'import', {}, '2026-09-10T00:02:00Z');
+
+      expect(await keys('entity', 'asc')).toEqual(['f-new', 'f-old', 'm']);
+      expect(await keys('entity', 'desc')).toEqual(['m', 'f-new', 'f-old']);
+      expect(await keys('action', 'asc')).toEqual(['f-new', 'f-old', 'm']);
+      expect(await keys('action', 'desc')).toEqual(['m', 'f-old', 'f-new']);
+    });
+
+    test('sorts by entity_key and by created_via', async () => {
+      await insertRevision('channel', 'b', 'save', {}, '2026-09-10T00:00:00Z', 'claude_code');
+      await insertRevision('channel', 'a', 'save', {}, '2026-09-10T00:01:00Z', 'admin');
+
+      expect(await keys('entityKey', 'asc')).toEqual(['a', 'b']);
+      expect(await keys('entityKey', 'desc')).toEqual(['b', 'a']);
+      expect(await keys('createdVia', 'asc')).toEqual(['a', 'b']);
+      expect(await keys('createdVia', 'desc')).toEqual(['b', 'a']);
+    });
+
+    test('refuses a sort or a dir it does not allow with 400', async () => {
+      expect((await listRevisions(env, null, null, null, null, null, 'revision_id', null)).status).toEqual(400);
+      expect((await listRevisions(env, null, null, null, null, null, 'entity', 'down')).status).toEqual(400);
+    });
+  });
 });
 
 describe('getRevision', () => {

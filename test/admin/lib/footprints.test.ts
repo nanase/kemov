@@ -1,5 +1,8 @@
+import { sortRows } from '@/admin/lib/table-sort';
 import {
   emptyFormFields,
+  FOOTPRINTS_COLUMNS,
+  FOOTPRINTS_SORT,
   fieldForSaveError,
   footprintsQuery,
   kindLabel,
@@ -219,5 +222,72 @@ describe('withLeadsAmongMembers', () => {
     const fields = { ...emptyFormFields('2026-11-27'), channelIds: ['UCa'], leadChannelIds: ['UCa'] };
 
     expect(withLeadsAmongMembers(fields)).toEqual(fields);
+  });
+});
+
+describe('FOOTPRINTS_COLUMNS', () => {
+  function row(eventId: number, fields: Partial<FootprintsEvent> = {}): FootprintsEvent {
+    return {
+      eventId,
+      datePrecision: 'day',
+      startDate: '2025-01-01',
+      startsAt: null,
+      endDate: null,
+      kind: 'other',
+      emphasized: false,
+      title: `行 ${eventId}`,
+      place: null,
+      supplement: null,
+      videoId: null,
+      status: 'draft',
+      memo: null,
+      createdAt: '2025-01-01T00:00:00Z',
+      updatedAt: '2025-01-01T00:00:00Z',
+      version: 1,
+      channelIds: [],
+      leadChannelIds: [],
+      sources: [],
+      ...fields,
+    };
+  }
+
+  const ids = (rows: FootprintsEvent[]): number[] => rows.map((e) => e.eventId);
+
+  test('starts in the order the worker answers: by date, then event_id', () => {
+    const answered = [
+      row(2, { startDate: '2024-05' }),
+      row(1, { startDate: '2024-05-01' }),
+      row(3, { startDate: '2024-05-01' }),
+    ];
+
+    expect(ids(sortRows(answered, FOOTPRINTS_COLUMNS, FOOTPRINTS_SORT))).toEqual([2, 1, 3]);
+  });
+
+  test('puts a month-only date before the days in it', () => {
+    const rows = [row(1, { startDate: '2024-05-02' }), row(2, { startDate: '2024-05', datePrecision: 'month' })];
+
+    expect(ids(sortRows(rows, FOOTPRINTS_COLUMNS, { key: 'date', dir: 'asc' }))).toEqual([2, 1]);
+    expect(ids(sortRows(rows, FOOTPRINTS_COLUMNS, { key: 'date', dir: 'desc' }))).toEqual([1, 2]);
+  });
+
+  test('sorts the status and the kind by the order they are defined in, not by their labels', () => {
+    const rows = [row(1, { status: 'published', kind: 'debut' }), row(2, { status: 'draft', kind: 'project' })];
+
+    expect(ids(sortRows(rows, FOOTPRINTS_COLUMNS, { key: 'status', dir: 'asc' }))).toEqual([2, 1]);
+    expect(ids(sortRows(rows, FOOTPRINTS_COLUMNS, { key: 'kind', dir: 'asc' }))).toEqual([2, 1]);
+  });
+
+  test('sorts the sources by how many there are', () => {
+    const source = { url: 'https://example.com/', title: null };
+    const rows = [row(1, { sources: [source, source] }), row(2), row(3, { sources: [source] })];
+
+    expect(ids(sortRows(rows, FOOTPRINTS_COLUMNS, { key: 'sources', dir: 'asc' }))).toEqual([2, 3, 1]);
+  });
+
+  test('sorts the title as words and the event_id as a number', () => {
+    const rows = [row(10, { title: '第10回' }), row(9, { title: '第9回' })];
+
+    expect(ids(sortRows(rows, FOOTPRINTS_COLUMNS, { key: 'title', dir: 'asc' }))).toEqual([9, 10]);
+    expect(ids(sortRows(rows, FOOTPRINTS_COLUMNS, { key: 'eventId', dir: 'asc' }))).toEqual([9, 10]);
   });
 });

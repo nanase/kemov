@@ -6,6 +6,8 @@
  */
 
 import type { FootprintsEvent, FootprintsSource } from './footprints';
+import { statusRank } from './publishing';
+import { rankOf, type SortColumns, type SortState } from './table-sort';
 
 /** What the table can filter by: the `status` column, in the three steps #277's decision 3 gives each data (#283). */
 export const STATUS_OPTIONS: readonly { value: string; label: string }[] = [
@@ -135,6 +137,37 @@ export function formatCount(count: number): string {
 export function milestoneTitle(milestone: SubscriberMilestone, memberName: string): string {
   return `${memberName} ${formatCount(milestone.subscriberCount)} 人（${milestone.reachedDate}）`;
 }
+
+const announcerRank = rankOf(ANNOUNCERS.map((a) => a.value));
+
+export type MilestonesSortKey =
+  'status' | 'reachedDate' | 'member' | 'count' | 'announcedBy' | 'sources' | 'event' | 'milestoneId';
+
+/**
+ * The table's columns that sort (#322). メンバー sorts by the members' own
+ * saved order (`memberOrder`, the channelIds as `/members` answers them), and
+ * 関連する出来事 by the title the table shows, from `eventTitle`.
+ */
+export function milestonesColumns(
+  memberOrder: readonly string[],
+  eventTitle: (eventId: number) => string,
+): SortColumns<SubscriberMilestone, MilestonesSortKey> {
+  const memberRank = rankOf(memberOrder);
+
+  return {
+    status: { value: (m) => statusRank(m.status) },
+    reachedDate: { value: (m) => m.reachedDate },
+    member: { value: (m) => memberRank(m.channelId) },
+    count: { value: (m) => m.subscriberCount },
+    announcedBy: { value: (m) => announcerRank(m.announcedBy) },
+    sources: { value: (m) => m.sources.length },
+    event: { value: (m) => (m.eventId === null ? null : eventTitle(m.eventId)), text: true },
+    milestoneId: { value: (m) => m.milestoneId },
+  };
+}
+
+/** The order the worker answers in, `ORDER BY reached_date, milestone_id`. */
+export const MILESTONES_SORT: SortState<MilestonesSortKey> = { key: 'reachedDate', dir: 'asc' };
 
 /** The events a milestone may be linked to: the worker accepts only kind `milestone`. */
 export function linkableEvents(events: readonly FootprintsEvent[]): FootprintsEvent[] {

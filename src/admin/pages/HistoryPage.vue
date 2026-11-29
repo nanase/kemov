@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 
+import SortHeader from '../components/SortHeader.vue';
 import SplitHandle from '../components/SplitHandle.vue';
 import { AdminApiError, getJson } from '../lib/api';
 import { useCrumbDetail } from '../lib/crumb';
@@ -10,12 +11,18 @@ import {
   ENTITIES,
   entityLabel,
   formatBytes,
+  PUBLICATION_COLUMNS,
+  PUBLICATION_SORT,
+  REVISION_SORT,
   revisionsQuery,
   targetLabel,
   type Publication,
+  type PublicationSortKey,
   type Revision,
   type RevisionListItem,
+  type RevisionSortKey,
 } from '../lib/revisions';
+import { nextSort, sortRows } from '../lib/table-sort';
 import { jstClock } from '../lib/snapshots';
 
 /**
@@ -35,6 +42,19 @@ const entityFilter = ref('');
 const actionFilter = ref('');
 const fromFilter = ref('');
 const toFilter = ref('');
+// The history is sorted by the worker, which answers only its first page;
+// 公開の記録 comes whole and is sorted here (#322).
+const revisionSort = ref(REVISION_SORT);
+const publicationSort = ref(PUBLICATION_SORT);
+const sortedPublications = computed(() => sortRows(publications.value, PUBLICATION_COLUMNS, publicationSort.value));
+
+function sortRevisionsBy(key: RevisionSortKey): void {
+  revisionSort.value = nextSort(revisionSort.value, key);
+}
+
+function sortPublicationsBy(key: PublicationSortKey): void {
+  publicationSort.value = nextSort(publicationSort.value, key);
+}
 
 const selectedId = ref<number | null>(null);
 const detail = ref<Revision | null>(null);
@@ -55,12 +75,15 @@ async function loadRevisions(): Promise<void> {
   const generation = ++revisionsGeneration;
 
   try {
-    const qs = revisionsQuery({
-      entity: entityFilter.value === '' ? null : entityFilter.value,
-      action: actionFilter.value === '' ? null : actionFilter.value,
-      from: fromFilter.value === '' ? null : fromFilter.value,
-      to: toFilter.value === '' ? null : toFilter.value,
-    });
+    const qs = revisionsQuery(
+      {
+        entity: entityFilter.value === '' ? null : entityFilter.value,
+        action: actionFilter.value === '' ? null : actionFilter.value,
+        from: fromFilter.value === '' ? null : fromFilter.value,
+        to: toFilter.value === '' ? null : toFilter.value,
+      },
+      revisionSort.value,
+    );
     const body = await getJson<{ revisions: RevisionListItem[] }>(`/revisions${qs}`);
 
     if (generation !== revisionsGeneration) return;
@@ -125,7 +148,7 @@ function formatValue(value: unknown): string {
   return String(value);
 }
 
-watch([entityFilter, actionFilter, fromFilter, toFilter], loadRevisions);
+watch([entityFilter, actionFilter, fromFilter, toFilter, revisionSort], loadRevisions);
 
 onMounted(async () => {
   await loadRevisions();
@@ -161,11 +184,11 @@ useCrumbDetail(() => (selectedId.value === null ? null : `版 #${selectedId.valu
         <table class="grid">
           <thead>
             <tr>
-              <th>日時 (JST)</th>
-              <th>entity</th>
-              <th>entity_key</th>
-              <th>action</th>
-              <th>経路</th>
+              <SortHeader column="createdAt" :sort="revisionSort" @sort="sortRevisionsBy">日時 (JST)</SortHeader>
+              <SortHeader column="entity" :sort="revisionSort" @sort="sortRevisionsBy">entity</SortHeader>
+              <SortHeader column="entityKey" :sort="revisionSort" @sort="sortRevisionsBy">entity_key</SortHeader>
+              <SortHeader column="action" :sort="revisionSort" @sort="sortRevisionsBy">action</SortHeader>
+              <SortHeader column="createdVia" :sort="revisionSort" @sort="sortRevisionsBy">経路</SortHeader>
             </tr>
           </thead>
           <tbody>
@@ -205,14 +228,16 @@ useCrumbDetail(() => (selectedId.value === null ? null : `版 #${selectedId.valu
         <table v-else class="grid">
           <thead>
             <tr>
-              <th>公開日時 (JST)</th>
-              <th>対象</th>
-              <th>object_key</th>
-              <th>サイズ</th>
+              <SortHeader column="publishedAt" :sort="publicationSort" @sort="sortPublicationsBy">
+                公開日時 (JST)
+              </SortHeader>
+              <SortHeader column="target" :sort="publicationSort" @sort="sortPublicationsBy">対象</SortHeader>
+              <SortHeader column="objectKey" :sort="publicationSort" @sort="sortPublicationsBy">object_key</SortHeader>
+              <SortHeader column="size" :sort="publicationSort" @sort="sortPublicationsBy">サイズ</SortHeader>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="p in publications" :key="p.publicationId">
+            <tr v-for="p in sortedPublications" :key="p.publicationId">
               <td class="num">{{ jstClock(p.publishedAt) }}</td>
               <td>
                 <span class="sub">{{ targetLabel(p.target) }}</span>

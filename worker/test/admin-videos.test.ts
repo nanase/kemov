@@ -32,7 +32,7 @@ async function insertVideo(
       title,
       overrides.publishedAt ?? '2026-09-01T00:00:00Z',
       overrides.availability ?? 'public',
-      overrides.type ?? 'streaming',
+      overrides.type === undefined ? 'streaming' : overrides.type,
     )
     .run();
 }
@@ -113,6 +113,90 @@ describe('listVideos', () => {
     const body = (await response.json()) as { videos: unknown[] };
 
     expect(body.videos).toHaveLength(2);
+  });
+
+  describe('sort and dir', () => {
+    async function ids(sort: string | null, dir: string | null, limit: string | null = null): Promise<string[]> {
+      const response = await listVideos(env, null, null, limit, sort, dir);
+      const body = (await response.json()) as { videos: { videoId: string }[] };
+
+      return body.videos.map((v) => v.videoId);
+    }
+
+    async function override(videoId: string): Promise<void> {
+      await env.DB.prepare(
+        `INSERT INTO video_override (video_id, title, type, availability, memo, updated_at)
+         VALUES (?1, 't', NULL, NULL, NULL, '2026-09-01T00:00:00Z')`,
+      )
+        .bind(videoId)
+        .run();
+    }
+
+    test('sorts the whole list before taking the page, not the page alone', async () => {
+      await insertVideo('old', 'UCaaa', 'x', { publishedAt: '2026-01-01T00:00:00Z' });
+      await insertVideo('mid', 'UCaaa', 'x', { publishedAt: '2026-05-01T00:00:00Z' });
+      await insertVideo('new', 'UCaaa', 'x', { publishedAt: '2026-09-01T00:00:00Z' });
+
+      expect(await ids('publishedAt', 'asc', '1')).toEqual(['old']);
+      expect(await ids('publishedAt', 'desc', '1')).toEqual(['new']);
+    });
+
+    test('sorts by title, newest first among equal titles', async () => {
+      await insertVideo('b', 'UCaaa', 'B', { publishedAt: '2026-01-01T00:00:00Z' });
+      await insertVideo('a-old', 'UCaaa', 'A', { publishedAt: '2026-01-01T00:00:00Z' });
+      await insertVideo('a-new', 'UCaaa', 'A', { publishedAt: '2026-09-01T00:00:00Z' });
+
+      expect(await ids('title', 'asc')).toEqual(['a-new', 'a-old', 'b']);
+      expect(await ids('title', 'desc')).toEqual(['b', 'a-new', 'a-old']);
+    });
+
+    test('sorts the type by the order the types are defined in, an unknown type last both ways', async () => {
+      await insertVideo('none', 'UCaaa', 'x', { type: null });
+      await insertVideo('shorts', 'UCaaa', 'x', { type: 'shorts' });
+      await insertVideo('video', 'UCaaa', 'x', { type: 'video' });
+      await insertVideo('streaming', 'UCaaa', 'x', { type: 'streaming' });
+
+      expect(await ids('type', 'asc')).toEqual(['video', 'streaming', 'shorts', 'none']);
+      expect(await ids('type', 'desc')).toEqual(['shorts', 'streaming', 'video', 'none']);
+    });
+
+    test('sorts the availability by the order it is defined in', async () => {
+      await insertVideo('gone', 'UCaaa', 'x', { availability: 'unavailable' });
+      await insertVideo('open', 'UCaaa', 'x', { availability: 'public' });
+      await insertVideo('members', 'UCaaa', 'x', { availability: 'membership' });
+
+      expect(await ids('availability', 'asc')).toEqual(['open', 'members', 'gone']);
+      expect(await ids('availability', 'desc')).toEqual(['gone', 'members', 'open']);
+    });
+
+    test('puts the overridden videos first both ways: a video with none has an empty cell', async () => {
+      await insertVideo('plain', 'UCaaa', 'x', { publishedAt: '2026-09-01T00:00:00Z' });
+      await insertVideo('changed', 'UCaaa', 'x', { publishedAt: '2026-01-01T00:00:00Z' });
+      await override('changed');
+
+      expect(await ids('override', 'asc')).toEqual(['changed', 'plain']);
+      expect(await ids('override', 'desc')).toEqual(['changed', 'plain']);
+    });
+
+    test('sorts ascending when only sort is given, and turns the default column when only dir is', async () => {
+      await insertVideo('old', 'UCaaa', 'b', { publishedAt: '2026-01-01T00:00:00Z' });
+      await insertVideo('new', 'UCaaa', 'a', { publishedAt: '2026-09-01T00:00:00Z' });
+
+      expect(await ids('title', null)).toEqual(['new', 'old']);
+      expect(await ids(null, 'asc')).toEqual(['old', 'new']);
+      expect(await ids(null, null)).toEqual(['new', 'old']);
+    });
+
+    test('refuses a sort or a dir it does not allow with 400, a column name included', async () => {
+      for (const [sort, dir] of [
+        ['published_at', null],
+        ['title; DROP TABLE video', null],
+        ['title', 'up'],
+        [null, 'ASC'],
+      ] as const) {
+        expect((await listVideos(env, null, null, null, sort, dir)).status).toEqual(400);
+      }
+    });
   });
 
   // D1's own LIKE/GLOB pattern length limit is 50 bytes, the same reason
