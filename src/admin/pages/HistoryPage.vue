@@ -45,9 +45,12 @@ const toFilter = ref('');
 // 公開の記録 comes whole and is sorted here (#322).
 // The heading shows the sort of the rows on view: it changes when the answer
 // for a new sort is shown, not when the request goes, so a failed request
-// leaves the heading and the rows agreeing. `requestedSort` is the latest asked for.
+// leaves the heading and the rows agreeing. `requestedSort` is the latest asked
+// for and `shownSort` the one of the rows on view, both null until a heading
+// is pressed: the history then comes in its own order (lib/revisions.ts).
 const revisionSort = ref(REVISION_SORT);
-let requestedSort = REVISION_SORT;
+let requestedSort: SortState<RevisionSortKey> | null = null;
+let shownSort: SortState<RevisionSortKey> | null = null;
 const {
   sort: publicationSort,
   sorted: sortedPublications,
@@ -55,7 +58,7 @@ const {
 } = useTableSort(() => publications.value, PUBLICATION_COLUMNS, PUBLICATION_SORT);
 
 function sortRevisionsBy(key: RevisionSortKey): void {
-  void loadRevisions(nextSort(requestedSort, key));
+  void loadRevisions(nextSort(requestedSort ?? REVISION_SORT, key));
 }
 
 const selectedId = ref<number | null>(null);
@@ -70,7 +73,7 @@ const detailLoading = ref(false);
 // response still on the latest one.
 let revisionsGeneration = 0;
 
-async function loadRevisions(sort: SortState<RevisionSortKey> = requestedSort): Promise<void> {
+async function loadRevisions(sort: SortState<RevisionSortKey> | null = requestedSort): Promise<void> {
   loading.value = true;
   loadError.value = null;
   requestedSort = sort;
@@ -92,11 +95,12 @@ async function loadRevisions(sort: SortState<RevisionSortKey> = requestedSort): 
     if (generation !== revisionsGeneration) return;
 
     revisions.value = body.revisions;
-    revisionSort.value = sort;
+    shownSort = sort;
+    revisionSort.value = sort ?? REVISION_SORT;
   } catch (error) {
     if (generation !== revisionsGeneration) return;
 
-    requestedSort = revisionSort.value;
+    requestedSort = shownSort;
 
     loadError.value = error instanceof AdminApiError ? error.message : String(error);
   } finally {

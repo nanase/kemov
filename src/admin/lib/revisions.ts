@@ -79,18 +79,21 @@ export type RevisionSortKey = 'createdAt' | 'entity' | 'entityKey' | 'action' | 
 /**
  * The history is sorted by the worker (#322): it answers a page of the
  * newest rows, and sorting that page on the screen would sort the page, not
- * the history. Newest first is the worker's own default.
+ * the history. The heading starts on the date, newest first; the rows then
+ * come in the order the history was logged in, which is what the worker
+ * answers with no sort named.
  */
 export const REVISION_SORT: SortState<RevisionSortKey> = { key: 'createdAt', dir: 'desc' };
 
-export function revisionsQuery(filters: RevisionFilters, sort: SortState<RevisionSortKey> = REVISION_SORT): string {
+/** `sort` is null until a heading is pressed: the history's own order, with no sort named. */
+export function revisionsQuery(filters: RevisionFilters, sort: SortState<RevisionSortKey> | null = null): string {
   const params = new URLSearchParams();
 
   if (filters.entity !== null) params.set('entity', filters.entity);
   if (filters.action !== null) params.set('action', filters.action);
   if (filters.from !== null) params.set('from', filters.from);
   if (filters.to !== null) params.set('to', filters.to);
-  if (sort.key !== REVISION_SORT.key || sort.dir !== REVISION_SORT.dir) {
+  if (sort !== null) {
     params.set('sort', sort.key);
     params.set('dir', sort.dir);
   }

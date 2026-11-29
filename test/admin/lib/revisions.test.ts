@@ -55,11 +55,13 @@ describe('formatBytes', () => {
 describe('revisionsQuery with a sort', () => {
   const none = { entity: null, action: null, from: null, to: null };
 
-  test("leaves the sort out while it is the worker's own, newest first", () => {
-    expect(revisionsQuery(none, { key: 'createdAt', dir: 'desc' })).toEqual('');
+  test('leaves the sort out until a heading is pressed', () => {
+    expect(revisionsQuery(none)).toEqual('');
+    expect(revisionsQuery(none, null)).toEqual('');
   });
 
-  test('names the sort and its direction otherwise, beside the filters', () => {
+  test('names the sort and its direction once one is pressed, newest first included', () => {
+    expect(revisionsQuery(none, { key: 'createdAt', dir: 'desc' })).toEqual('?sort=createdAt&dir=desc');
     expect(revisionsQuery(none, { key: 'createdAt', dir: 'asc' })).toEqual('?sort=createdAt&dir=asc');
     expect(revisionsQuery({ ...none, entity: 'channel' }, { key: 'entity', dir: 'desc' })).toEqual(
       '?entity=channel&sort=entity&dir=desc',
