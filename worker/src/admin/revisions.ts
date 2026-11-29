@@ -27,8 +27,7 @@ const REVISION_SORTS = ['createdAt', 'entity', 'entityKey', 'action', 'createdVi
 type RevisionSort = (typeof REVISION_SORTS)[number];
 
 const REVISION_ORDER: Record<RevisionSort, (dir: ListDir) => string> = {
-  // revision_id rather than created_at: two rows logged in the same second keep the order they were logged in.
-  createdAt: (dir) => `revision_id ${dir}`,
+  createdAt: (dir) => `created_at ${dir}`,
   entity: (dir) => `${rankSql('entity', REVISION_ENTITIES)} ${dir}`,
   entityKey: (dir) => `entity_key ${dir}`,
   action: (dir) => `${rankSql('action', REVISION_ACTIONS)} ${dir}`,
@@ -84,6 +83,13 @@ export async function listRevisions(
 
   if ('error' in sort) return sort.error;
 
+  // With neither, the history keeps the order it is logged in, newest first:
+  // a revision imported later can carry an earlier created_at.
+  const order =
+    sortParam === null && dirParam === null
+      ? 'revision_id DESC'
+      : `${REVISION_ORDER[sort.key](sort.dir)}, revision_id DESC`;
+
   let limit = DEFAULT_LIMIT;
 
   if (limitParam !== null) {
@@ -130,7 +136,7 @@ export async function listRevisions(
   const { results } = await env.DB.prepare(
     `SELECT revision_id, entity, entity_key, action, created_via, created_at
        FROM revision ${where}
-      ORDER BY ${REVISION_ORDER[sort.key](sort.dir)}, revision_id DESC
+      ORDER BY ${order}
       LIMIT ?${params.length}`,
   )
     .bind(...params)

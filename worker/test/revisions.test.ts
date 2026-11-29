@@ -113,6 +113,17 @@ describe('listRevisions', () => {
       expect(await keys('createdAt', 'desc', '1')).toEqual(['UC2']);
     });
 
+    test('sorts the date by created_at, keeping the logged order newest first among equal times', async () => {
+      // Logged in this order, the second carrying an earlier time, as an import can.
+      await insertRevision('channel', 'r1', 'save', {}, '2026-09-10T00:05:00Z');
+      await insertRevision('channel', 'r2', 'save', {}, '2026-09-10T00:00:00Z');
+      await insertRevision('channel', 'r3', 'save', {}, '2026-09-10T00:05:00Z');
+
+      expect(await keys(null, null)).toEqual(['r3', 'r2', 'r1']);
+      expect(await keys('createdAt', 'asc')).toEqual(['r2', 'r3', 'r1']);
+      expect(await keys('createdAt', 'desc')).toEqual(['r3', 'r1', 'r2']);
+    });
+
     test('sorts entity and action by the order they are defined in, newest first among equals', async () => {
       await insertRevision('subscriber_milestone', 'm', 'delete', null, '2026-09-10T00:00:00Z');
       await insertRevision('footprints_event', 'f-old', 'save', {}, '2026-09-10T00:01:00Z');
