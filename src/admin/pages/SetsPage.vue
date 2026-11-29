@@ -15,18 +15,17 @@ import RepublishBand from '../components/RepublishBand.vue';
 import SplitHandle from '../components/SplitHandle.vue';
 import { AdminApiError, deleteJson, getJson, postJson, putJson } from '../lib/api';
 import {
-  ABANDONED,
   allTicked,
-  ALREADY_PUBLISHED,
   BULK_TEXT,
   isTickable,
-  publishInTurn,
+  publishAll,
   tickedRows,
   ticksAfterReload,
   toggleAll,
   toggleTick,
   type BulkPublishOutcome as Outcome,
 } from '../lib/bulk-publish';
+import type { BulkPublishAnswer } from '../lib/bulk-publish-answer';
 import { useCrumbDetail } from '../lib/crumb';
 import {
   clashesKept,
@@ -509,10 +508,9 @@ function setQuery(event: Event): void {
 }
 
 /**
- * まとめて公開: each ticked draft through 「公開」, one at a time, with the
- * fields it has saved when its turn comes (lib/bulk-publish.ts), as
- * SubscribersPage.vue does. The list is read again afterwards, which puts
- * the open stream's saved fields back, so its unsaved changes are asked
+ * まとめて公開: the ticked drafts in one request, each published with the
+ * fields it has saved by then (lib/bulk-publish.ts), as SubscribersPage.vue
+ * does. The list is read again afterwards, which puts the open stream's saved fields back, so its unsaved changes are asked
  * about first.
  */
 async function publishTicked(): Promise<void> {
@@ -524,24 +522,11 @@ async function publishTicked(): Promise<void> {
   bulkProgress.value = { done: 0, total: targets.length };
 
   try {
-    bulkOutcome.value = await publishInTurn(
+    bulkOutcome.value = await publishAll(
       targets,
-      async ({ videoId }) => {
-        // Read again just before: the list can be older than the stream.
-        const { stream: saved } = await getJson<{ stream: GenetStream }>(
-          `/genet/streams/${encodeURIComponent(videoId)}`,
-        );
-
-        // Left while the read was on its way: no publish starts after that.
-        if (left) return ABANDONED;
-
-        if (saved.status !== 'draft') return ALREADY_PUBLISHED;
-
-        await postJson(
-          `/genet/streams/${encodeURIComponent(videoId)}/publish`,
-          writeBody(toStreamFormFields(saved), saved),
-        );
-      },
+      keyOf,
+      // The worker reads each stream itself: the list can be older than the stream.
+      (ids) => postJson<BulkPublishAnswer<string>>('/genet/bulk-publish', { ids }),
       (done) => {
         bulkProgress.value = { done, total: targets.length };
       },
@@ -554,8 +539,8 @@ async function publishTicked(): Promise<void> {
   }
 }
 
-// Whether the page was left: a run on its way sends no row after that, so it
-// does not go on unseen (lib/bulk-publish.ts's `publishInTurn`).
+// Whether the page was left: a run on its way sends no request after that, so it
+// does not go on unseen (lib/bulk-publish.ts's `publishAll`).
 let left = false;
 
 onUnmounted(() => {

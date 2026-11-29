@@ -657,9 +657,7 @@ export async function publishStreamsInBulk(env: Env, body: Record<string, unknow
   const validated = await validatedSavedStreamFields(env, drafts);
   // Read before the tunes and people, as `saveAndPublish` reads them.
   const revisions = await readAlongsideRevisions(env);
-  const tunes = await readTunes(env, [
-    ...new Set(drafts.flatMap((row) => row.performances.map((p) => p.tune_id))),
-  ]);
+  const tunes = await readTunes(env, [...new Set(drafts.flatMap((row) => row.performances.map((p) => p.tune_id)))]);
   const people = await readPeople(env, personIdsOf(tunes.values()));
   const steps: BulkStep<string>[] = [];
 

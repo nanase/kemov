@@ -1,13 +1,14 @@
 /**
  * まとめて公開 on the 登録者数の節目, あしあと and ジェネット楽曲一覧 lists
- * (#237, #283, #285): the drafts ticked in the list's select column. There is
- * no bulk endpoint: each row goes through the same `POST .../publish` as the
- * edit panel's own 「公開」, with the fields it was saved with, so every row
- * gets the worker's check, its own `publish` revision and the public JSON
- * written, exactly as if it had been pressed by hand.
+ * (#237, #283, #285): the drafts ticked in the list's select column, sent in
+ * one request to the list's own `POST .../bulk-publish` (#321). The worker
+ * publishes each row as it is saved, with the check and the `publish`
+ * revision its edit panel's own 「公開」 gives it, and writes the public JSON
+ * once for all of them. Until #321 each row was its own 「公開」, one after
+ * another, and each wrote the JSON again.
  */
 
-import { AdminApiError } from './api';
+import { BULK_PUBLISH_LIMIT, type BulkPublishAnswer } from './bulk-publish-answer';
 
 /** What a list row needs for the select column: only a draft can be ticked. */
 export interface BulkRow {
@@ -25,8 +26,8 @@ export interface BulkPublishOutcome<T> {
   /** Rows this run published. */
   published: number;
   /**
-   * Rows already published by the time the run reached them, which it sent
-   * nothing for. Not counted as published: another request may have
+   * Rows already published by the time the worker read them, which nothing
+   * was written for. Not counted as published: another request may have
    * recorded the publish and then failed to write the public JSON.
    */
   alreadyPublished: number;
@@ -104,42 +105,25 @@ export function tickedRows<T extends BulkRow, K>(
   return shown.filter((row) => isTickable(row) && ticked.has(keyOf(row)));
 }
 
-/** Whether `error` is the worker refusing a publish for its own conditions (lib/publishing.ts's `problems`). */
-function isRefusal(error: unknown): error is AdminApiError {
-  return (
-    error instanceof AdminApiError &&
-    error.status === 400 &&
-    typeof error.body === 'object' &&
-    error.body !== null &&
-    'problems' in error.body &&
-    Array.isArray(error.body.problems)
-  );
-}
-
-/** What `publishInTurn`'s `publish` answers for a row it found published already, and sent nothing for. */
-export const ALREADY_PUBLISHED = 'already_published';
-
-/** What `publishInTurn`'s `publish` answers when it found the page left before sending the row's publish: the run ends there. */
-export const ABANDONED = 'abandoned';
-
 /**
- * Publishes `targets` one at a time, each request waiting for the one before.
- * A 400 that lists the publish's own problems is the check refusing that
- * row, so the row is skipped and the run goes on. Anything else - a 400 for a
- * field a save refuses, the network, a 5xx (the public JSON could not be
- * written among them), a 404 for a row deleted since the list was read, a
- * 409 for one published since - stops the run there: the rows after it are
- * not tried. `publish` answers `ALREADY_PUBLISHED` for a row it found
- * published already and sent nothing for, and `ABANDONED` when the page
- * was left while it was reading the row, before it sent the publish: that
- * row and the rows after it count as untried.
- * `onProgress` is told how many rows have been answered, stopped row aside.
- * `abandoned` is asked before each row: once it says so - the page was left
- * - no row after is sent, and they count as untried.
+ * Publishes `targets` through the list's まとめて公開 request (#321): `send`
+ * posts the keys of up to `BULK_PUBLISH_LIMIT` rows and answers what became
+ * of each (bulk-publish-answer.ts). More rows than that go as several
+ * requests, each waiting for the one before.
+ *
+ * A row the worker refused, or one it let through that then failed, is
+ * skipped and the run goes on. A row it stopped at - gone, or the public
+ * JSON not written at all - ends the run there, and so does a request that
+ * failed as a whole (the network, a 5xx): its first row is the one stopped
+ * at. The rows after it are not tried.
+ * `onProgress` is told how many rows have been answered, stopped row aside,
+ * after each request. `abandoned` is asked before each request: once it says
+ * so - the page was left - no more is sent, and the rows count as untried.
  */
-export async function publishInTurn<T>(
+export async function publishAll<T, K>(
   targets: readonly T[],
-  publish: (row: T) => Promise<typeof ALREADY_PUBLISHED | typeof ABANDONED | void>,
+  keyOf: (row: T) => K,
+  send: (keys: K[]) => Promise<BulkPublishAnswer<K>>,
   onProgress?: (done: number) => void,
   abandoned?: () => boolean,
 ): Promise<BulkPublishOutcome<T>> {
@@ -151,25 +135,37 @@ export async function publishInTurn<T>(
     stopped: null,
   };
 
-  for (const row of targets) {
+  for (let start = 0; start < targets.length; start += BULK_PUBLISH_LIMIT) {
     if (abandoned?.() === true) break;
 
+    const chunk = targets.slice(start, start + BULK_PUBLISH_LIMIT);
+    let answer: BulkPublishAnswer<K>;
+
     try {
-      const answer = await publish(row);
-
-      if (answer === ABANDONED) break;
-      if (answer === ALREADY_PUBLISHED) outcome.alreadyPublished++;
-      else outcome.published++;
+      answer = await send(chunk.map(keyOf));
     } catch (error) {
-      if (!isRefusal(error)) {
-        outcome.stopped = { row, reason: error instanceof Error ? error.message : String(error) };
-        break;
-      }
-
-      outcome.skipped.push({ row, reason: error.message });
+      outcome.stopped = { row: chunk[0]!, reason: error instanceof Error ? error.message : String(error) };
+      break;
     }
 
+    const byKey = new Map(chunk.map((row) => [keyOf(row), row] as const));
+
+    // A row the answer leaves out was not tried.
+    answer.rows.forEach(({ key, result, error }) => {
+      const row = byKey.get(key);
+      const reason = error ?? '';
+
+      if (row === undefined) return;
+
+      if (result === 'published') outcome.published++;
+      else if (result === 'already_published') outcome.alreadyPublished++;
+      else if (result === 'stopped') outcome.stopped = { row, reason };
+      else outcome.skipped.push({ row, reason });
+    });
+
     onProgress?.(outcome.published + outcome.alreadyPublished + outcome.skipped.length);
+
+    if (outcome.stopped !== null || answer.rows.length < chunk.length) break;
   }
 
   return outcome;

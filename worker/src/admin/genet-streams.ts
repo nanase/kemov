@@ -555,10 +555,7 @@ export async function validatedSavedStreamFields(
 
       if (missing.length === 0) return [videoId, fields];
 
-      return [
-        videoId,
-        { error: refusal('見つからない曲が含まれています', `unknown tuneIds: ${missing.join(', ')}`) },
-      ];
+      return [videoId, { error: refusal('見つからない曲が含まれています', `unknown tuneIds: ${missing.join(', ')}`) }];
     }),
   );
 }

@@ -2337,9 +2337,7 @@ describe('publishStreamsInBulk (#321)', () => {
   async function streamOf(videoId: string, tuneId: number): Promise<string> {
     return await createValidStream({
       videoId,
-      performances: [
-        { tuneId, description: null, scenes: [{ style: 'play', videoId, startSeconds: 0 }] },
-      ],
+      performances: [{ tuneId, description: null, scenes: [{ style: 'play', videoId, startSeconds: 0 }] }],
     });
   }
 

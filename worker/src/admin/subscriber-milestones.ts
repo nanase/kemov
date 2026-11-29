@@ -438,7 +438,8 @@ export async function validatedSavedFields(
         return [milestoneId, { error: refusal(MEMBER_NOT_FOUND_TEXT, `unknown channelId: ${fields.channelId}`) }];
       }
 
-      const linkProblem = fields.eventId === null ? null : linkedKindProblem(fields.eventId, kinds.get(fields.eventId) ?? null);
+      const linkProblem =
+        fields.eventId === null ? null : linkedKindProblem(fields.eventId, kinds.get(fields.eventId) ?? null);
 
       return [milestoneId, linkProblem === null ? fields : { error: linkProblem }];
     }),

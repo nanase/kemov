@@ -312,7 +312,10 @@ function publicEntryOf(body: PublishedBody, live: ReadonlyMap<number, LiveEvent>
 }
 
 /** The `publish` bodies the public JSON is built from: the milestones' rows among `latest`, with `change` applied. */
-function liveMilestoneBodies(latest: readonly LatestRevisionRow[], changes: readonly RevisionChange[]): PublishedBody[] {
+function liveMilestoneBodies(
+  latest: readonly LatestRevisionRow[],
+  changes: readonly RevisionChange[],
+): PublishedBody[] {
   return liveBodies(
     latest.filter((row) => row.entity === 'subscriber_milestone'),
     changes,
@@ -610,11 +613,7 @@ function isMilestoneId(value: unknown): value is number {
  * the version it was read at, with no revision recorded since, as
  * `saveAndPublish` writes one (`leftAs`).
  */
-export async function publishMilestonesInBulk(
-  env: Env,
-  body: Record<string, unknown>,
-  now: Date,
-): Promise<Response> {
+export async function publishMilestonesInBulk(env: Env, body: Record<string, unknown>, now: Date): Promise<Response> {
   const ids = readBulkIds(body, isMilestoneId);
 
   if ('error' in ids) return ids.error;
