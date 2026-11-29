@@ -6,10 +6,13 @@ import {
   pendingGenetMusic,
   publishGenetMusicNow,
   publishStream,
+  publishStreamsInBulk,
   saveStream,
   saveTune,
   withdrawStream,
 } from '../src/admin/genet-publish';
+import type { BulkPublishAnswer } from '../../src/admin/lib/bulk-publish-answer';
+import { CHANGED_ELSEWHERE_TEXT } from '../../src/admin/lib/changed-elsewhere';
 import { createStream, deleteStream, getStream } from '../src/admin/genet-streams';
 import { createTune, deleteTune, getTune } from '../src/admin/genet-tunes';
 import { clearEverything } from './reset-db';
@@ -2290,5 +2293,122 @@ describe('a screen that read a stream since deleted and created again under the 
       (await saveStream(env, videoId, await fieldsOf(videoId, { title: '読み直した保存' }), LATER)).status,
     ).toEqual(200);
     expect(await streamTitle(videoId)).toEqual('読み直した保存');
+  });
+});
+
+describe('publishStreamsInBulk (#321)', () => {
+  /** `env` whose R2 counts the writes to the public JSON. */
+  function countingPuts(): { env: typeof env; puts: () => number } {
+    let puts = 0;
+
+    return {
+      env: {
+        ...env,
+        PUBLIC_DATA: new Proxy(env.PUBLIC_DATA, {
+          get(target, property) {
+            if (property === 'put') {
+              return (key: string, value: string, options?: R2PutOptions) => {
+                puts += 1;
+
+                return target.put(key, value, options);
+              };
+            }
+
+            const value = Reflect.get(target, property) as unknown;
+
+            return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+          },
+        }),
+      },
+      puts: () => puts,
+    };
+  }
+
+  async function bulk(
+    ids: unknown,
+    base: typeof env = env,
+  ): Promise<{ status: number; answer: BulkPublishAnswer<string> }> {
+    const response = await publishStreamsInBulk(base, { ids }, NOW);
+
+    return { status: response.status, answer: (await response.json()) as BulkPublishAnswer<string> };
+  }
+
+  /** A draft stream performing `tuneId`. */
+  async function streamOf(videoId: string, tuneId: number): Promise<string> {
+    return await createValidStream({
+      videoId,
+      performances: [
+        { tuneId, description: null, scenes: [{ style: 'play', videoId, startSeconds: 0 }] },
+      ],
+    });
+  }
+
+  test('publishes streams that share a tune with one write, logging the tune and its person once', async () => {
+    const { videoId: first, tuneId, personId } = await createPerformableStream();
+    const second = await streamOf('bbbbbbbbbbb', tuneId);
+    const counting = countingPuts();
+
+    const { status, answer } = await bulk([first, second], counting.env);
+
+    expect(status).toEqual(200);
+    expect(answer.rows).toEqual([
+      { key: first, result: 'published' },
+      { key: second, result: 'published' },
+    ]);
+    expect(counting.puts()).toEqual(1);
+    expect((await revisionRows('genet_stream')).map((row) => row.entity_key)).toEqual([first, second]);
+    expect((await revisionRows('genet_tune')).map((row) => Number(row.entity_key))).toEqual([tuneId]);
+    expect((await revisionRows('genet_person')).map((row) => Number(row.entity_key))).toEqual([personId]);
+
+    const published = (await readPublished())!;
+
+    expect(published.streams.map((s) => s.video_id).sort()).toEqual([first, second].sort());
+    expect(published.tunes.map((t) => t.tune_id)).toEqual([tuneId]);
+    expect(published.people.map((p) => p.person_id)).toEqual([personId]);
+    expect(await isBehindNow()).toBe(false);
+  });
+
+  test('skips a stream publishing refuses, writing nothing for it, and goes on', async () => {
+    const { videoId: first } = await createPerformableStream();
+    const empty = await createValidStream({ videoId: 'ccccccccccc' });
+
+    const { answer } = await bulk([empty, first]);
+
+    expect(answer.rows).toEqual([
+      { key: empty, result: 'refused', error: '曲を 1 曲以上足してください。' },
+      { key: first, result: 'published' },
+    ]);
+    expect(await streamStatus(empty)).toEqual('draft');
+  });
+
+  test('fails a stream whose tune another screen saved between the read and the batch, and publishes the rest', async () => {
+    const { videoId: first } = await createPerformableStream();
+    const otherTune = await createValidTune({ title: '別の曲' });
+    const second = await streamOf('ddddddddddd', otherTune);
+    const raced = beforeNextBatch(env, () =>
+      env.DB.prepare('UPDATE genet_tune SET edit_version = edit_version + 1 WHERE tune_id = ?1').bind(otherTune).run(),
+    );
+
+    const { answer } = await bulk([first, second], raced);
+
+    expect(answer.rows).toEqual([
+      { key: first, result: 'published' },
+      { key: second, result: 'failed', error: CHANGED_ELSEWHERE_TEXT.save },
+    ]);
+    expect(await streamStatus(second)).toEqual('draft');
+    expect((await readPublished())!.streams.map((s) => s.video_id)).toEqual([first]);
+    expect(await isBehindNow()).toBe(false);
+  });
+
+  test('stops at a stream that is gone, and at the first it would publish when the JSON cannot be written', async () => {
+    const { videoId: first } = await createPerformableStream();
+
+    expect((await bulk(['eeeeeeeeeee', first])).answer.rows).toEqual([
+      { key: 'eeeeeeeeeee', result: 'stopped', error: 'この配信が見つかりません' },
+    ]);
+    expect((await bulk([first], failingPutEnv())).answer.rows).toEqual([
+      { key: first, result: 'stopped', error: '本番の楽曲一覧への反映に失敗しました' },
+    ]);
+    expect(await streamStatus(first)).toEqual('draft');
   });
 });

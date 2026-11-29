@@ -21,6 +21,7 @@ import {
   pendingGenetMusic,
   publishGenetMusicNow,
   publishStream,
+  publishStreamsInBulk,
   saveStream,
   saveTune,
   withdrawStream,
@@ -403,6 +404,14 @@ export async function handleAdminRequest(
     if (request.method !== 'GET') return methodNotAllowed(request, 'GET');
 
     return await pendingGenetMusic(env);
+  }
+
+  if (segments.length === 4 && name === 'genet' && sub === 'bulk-publish') {
+    if (request.method !== 'POST') return methodNotAllowed(request, 'POST');
+
+    const body = await readJsonObject(request);
+
+    return 'error' in body ? body.error : await publishStreamsInBulk(env, body.value, instant);
   }
 
   if (segments.length === 4 && name === 'genet' && sub === 'publish') {

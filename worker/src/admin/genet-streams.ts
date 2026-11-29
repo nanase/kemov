@@ -285,8 +285,11 @@ export async function listStreams(env: Env, status: string | null, q: string | n
 
 /** The 404 for a stream that is not there - gone, or never was. */
 export function noStreamResponse(videoId: string): Response {
-  return refuse(404, refusal('この配信が見つかりません', `no stream ${videoId}`));
+  return refuse(404, refusal(NO_STREAM_TEXT, `no stream ${videoId}`));
 }
+
+/** What the screen says about a stream that is not there. */
+export const NO_STREAM_TEXT = 'この配信が見つかりません';
 
 /** GET /admin/api/genet/streams/:videoId. 404 when there is no such stream. */
 export async function getStream(env: Env, videoId: string): Promise<Response> {
@@ -516,6 +519,48 @@ export async function validatedStreamFields(
   }
 
   return fields;
+}
+
+/**
+ * `validatedStreamFields` for the saved fields of each of `saved` - what
+ * まとめて公開 checks before publishing them (#321), as each stream's own
+ * 「公開」 checks what it sends. The tunes of all of them are looked up at
+ * once. The refusal is the sentence `validatedStreamFields` would answer.
+ */
+export async function validatedSavedStreamFields(
+  env: Env,
+  saved: readonly GenetStream[],
+): Promise<Map<string, StreamFields | { error: Refusal }>> {
+  const read = saved.map((row): [string, StreamFields | { error: Refusal }] => {
+    const fields = readStreamFields(present(row));
+
+    if ('error' in fields) return [row.stream.video_id, fields];
+
+    const problem = streamFieldsProblem(fields);
+
+    return [row.stream.video_id, problem === null ? fields : { error: problem }];
+  });
+  const unknown = new Set(
+    await unknownTuneIds(
+      env,
+      read.flatMap(([, fields]) => ('error' in fields ? [] : fields.performances.map((p) => p.tuneId))),
+    ),
+  );
+
+  return new Map(
+    read.map(([videoId, fields]): [string, StreamFields | { error: Refusal }] => {
+      if ('error' in fields) return [videoId, fields];
+
+      const missing = [...new Set(fields.performances.map((p) => p.tuneId).filter((tuneId) => unknown.has(tuneId)))];
+
+      if (missing.length === 0) return [videoId, fields];
+
+      return [
+        videoId,
+        { error: refusal('見つからない曲が含まれています', `unknown tuneIds: ${missing.join(', ')}`) },
+      ];
+    }),
+  );
 }
 
 /**

@@ -1,13 +1,16 @@
 import { queryInChunks } from '../lib/d1';
 import type { Env } from '../lib/env';
 import { changedElsewhereResponse, jsonResponse } from '../lib/json';
+import { CHANGED_ELSEWHERE_TEXT } from '../../../src/admin/lib/changed-elsewhere';
 import { refusal, refuse } from '../lib/refusal';
 import type { RevisionEntity } from '../lib/revision';
 import { formatTimestamp } from '../lib/time';
 import { heldToVersion, UNLOGGED_VERSION_STEP, writtenAt, type HeldToVersion } from '../lib/edit-version';
+import { bulkResponse, publishInBulk, readBulkIds, type BulkStep } from './bulk-publish';
 import { publicShapeOf as personPublicShapeOf, readPeople, type PersonRow } from './genet-people';
 import {
   newestRevisionOf as newestStreamRevisionOf,
+  NO_STREAM_TEXT,
   noStreamResponse,
   present as presentStream,
   publicShapeOf as streamPublicShapeOf,
@@ -16,6 +19,7 @@ import {
   savedRow,
   saveStatements as streamSaveStatements,
   updateStream,
+  validatedSavedStreamFields,
   validatedStreamFields,
   withFields as streamWithFields,
   type GenetStream,
@@ -43,6 +47,7 @@ import {
   latestRevisions,
   liveBodiesOf,
   loggedRevisionsOf,
+  newestRevisionsOf,
   publishChange,
   republish,
   type LatestRevisionRow,
@@ -615,6 +620,129 @@ export async function publishStream(
   if ('error' in fields) return fields.error;
 
   return await saveAndPublish(env, existing, revisionBefore, held, fields, now);
+}
+
+function isVideoId(value: unknown): value is string {
+  return typeof value === 'string' && value !== '';
+}
+
+/**
+ * POST /admin/api/genet/bulk-publish - まとめて公開 (#321): `{ ids }`, the
+ * streams ticked on the list in the order it shows them, each published as
+ * it is saved, in this one request - subscriber-milestones-publish.ts's
+ * `publishMilestonesInBulk` for ジェネット楽曲一覧, with the same answer for each
+ * row. A refused stream is not saved, and a stream that is gone, or whose
+ * saved fields a save would no longer accept, is where the request stops.
+ *
+ * The tunes and people the streams perform are read once for all of them,
+ * and each stream brings along the revisions of its own, as its own
+ * 「公開」 does (`changedAlongside`). A tune two streams perform comes with
+ * both, with the same body, and is logged once (publishing.ts's
+ * `publishChanges`). A stream whose tune is deleted, or saved, after it was
+ * read is `failed`, and the rest go on.
+ */
+export async function publishStreamsInBulk(env: Env, body: Record<string, unknown>, now: Date): Promise<Response> {
+  const ids = readBulkIds(body, isVideoId);
+
+  if ('error' in ids) return ids.error;
+
+  // The newest revisions before the rows, as `publishStream` reads them.
+  const revisionsBefore = await newestRevisionsOf(env, 'genet_stream', ids);
+  const saved = await readStreams(env, ids);
+  const drafts = ids.flatMap((videoId) => {
+    const row = saved.get(videoId);
+
+    return row?.stream.status === 'draft' ? [row] : [];
+  });
+  const validated = await validatedSavedStreamFields(env, drafts);
+  // Read before the tunes and people, as `saveAndPublish` reads them.
+  const revisions = await readAlongsideRevisions(env);
+  const tunes = await readTunes(env, [
+    ...new Set(drafts.flatMap((row) => row.performances.map((p) => p.tune_id))),
+  ]);
+  const people = await readPeople(env, personIdsOf(tunes.values()));
+  const steps: BulkStep<string>[] = [];
+
+  for (const videoId of ids) {
+    const existing = saved.get(videoId);
+
+    if (existing === undefined) {
+      steps.push({ key: videoId, result: 'stopped', error: NO_STREAM_TEXT });
+      break;
+    }
+
+    if (existing.stream.status !== 'draft') {
+      steps.push({ key: videoId, result: 'already_published' });
+      continue;
+    }
+
+    const fields = validated.get(videoId)!;
+
+    if ('error' in fields) {
+      steps.push({ key: videoId, result: 'stopped', error: fields.error.message });
+      break;
+    }
+
+    const next = streamWithFields(existing, fields, 'published');
+    const own = tuneIdsOf(next);
+
+    // Deleted since the fields were checked: the performance would fail the
+    // batch on its foreign key, after the JSON was written.
+    if (own.some((tuneId) => !tunes.has(tuneId))) {
+      steps.push({ key: videoId, result: 'failed', error: CHANGED_ELSEWHERE_TEXT.save });
+      continue;
+    }
+
+    const problems = publishProblems(next, tunes);
+
+    if (problems.length > 0) {
+      steps.push({ key: videoId, result: 'refused', error: problems.map((p) => p.message).join(' / ') });
+      continue;
+    }
+
+    const ownTunes = own.map((tuneId) => tunes.get(tuneId)!);
+    const ownPeople = personIdsOf(ownTunes).flatMap((personId) => people.get(personId) ?? []);
+    const revisionBefore = revisionsBefore.get(videoId)!;
+    const held = { whileVersion: existing.stream.edit_version };
+
+    steps.push({
+      key: videoId,
+      publish: {
+        change: {
+          key: videoId,
+          action: 'publish',
+          body: streamPublicShapeOf(next),
+          alongside: changedAlongside(revisions, ownTunes, ownPeople),
+          whileRow: leftAs('published', revisionBefore, held),
+        },
+        rowStatements: streamSaveStatements(env, videoId, fields, {
+          status: 'published',
+          whileStatus: 'draft',
+          whileRevision: revisionBefore,
+          ...held,
+          whileTunes: new Map(ownTunes.map((t) => [t.tune.tune_id, t.tune.edit_version])),
+        }),
+      },
+    });
+  }
+
+  return bulkResponse(
+    await publishInBulk(
+      env,
+      {
+        target: GENET_STREAM_TARGET,
+        async gone(env, keys) {
+          const rows = await readStreams(env, keys);
+
+          return new Set(keys.filter((key) => !rows.has(key)));
+        },
+        goneText: NO_STREAM_TEXT,
+        notWrittenText: NOT_WRITTEN_TEXT,
+      },
+      steps,
+      now,
+    ),
+  );
 }
 
 /**
