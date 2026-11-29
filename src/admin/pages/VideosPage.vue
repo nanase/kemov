@@ -11,8 +11,9 @@ import {
   AVAILABILITY_LABEL,
   emptyOverrideFields,
   fieldForSaveError,
-  fieldsAfterReload,
+  fieldsOnReadAgain,
   savedOverrideFields,
+  typedAfterWrite,
   overridesNothing,
   TYPE_LABEL,
   TYPES,
@@ -21,6 +22,7 @@ import {
   type CollectedVideo,
   type OverrideFieldKey,
   type OverrideFormFields,
+  type OverrideFormKey,
   type VideoOverride,
   type VideoSortKey,
 } from '../lib/videos';
@@ -69,33 +71,33 @@ const selectedOverride = computed(() =>
   selectedId.value === null ? null : (overrideByVideoId.value.get(selectedId.value) ?? null),
 );
 
-// What `fields` were last set from: the saved override, or what a save sent.
-let fieldsBase = emptyOverrideFields();
-// Counts the videos opened in the panel. A save or a delete that fails puts
-// `fieldsBase` and its message back only while its own video is still the one open.
+// The fields a person typed into, toggled or chose since they were last
+// saved: reading the list again leaves them as they are (lib/videos.ts's
+// `fieldsOnReadAgain`). Only the panel's own controls add to it.
+let typed = new Set<OverrideFormKey>();
+// Counts the videos opened in the panel. What a save or a delete does to
+// `typed` and to the message applies only while its own video is still the one open.
 let opened = 0;
 
-/** Sets the panel's fields for `video`, read again when it is `previous` (lib/videos.ts's `fieldsAfterReload`). */
+function markTyped(key: OverrideFormKey): void {
+  typed.add(key);
+}
+
+/** Sets the panel's fields for `video`, read again when it is `previous`. */
 function setFields(video: CollectedVideo | null, previous: CollectedVideo | null | undefined): void {
   if (video?.videoId !== previous?.videoId) opened++;
 
   errorMessage.value = null;
   errorField.value = null;
 
-  if (video === null) {
-    fields.value = emptyOverrideFields();
-    fieldsBase = emptyOverrideFields();
+  const saved = savedOverrideFields(video === null ? null : (overrideByVideoId.value.get(video.videoId) ?? null));
 
-    return;
+  if (video !== null && video.videoId === previous?.videoId) {
+    fields.value = fieldsOnReadAgain(fields.value, typed, saved);
+  } else {
+    typed = new Set();
+    fields.value = saved;
   }
-
-  const saved = savedOverrideFields(overrideByVideoId.value.get(video.videoId) ?? null);
-
-  // The same video read again keeps what was typed into the panel since. The
-  // panel edits `fields` in place, so `fieldsBase` is a copy of its own.
-  fields.value =
-    video.videoId === previous?.videoId ? fieldsAfterReload(fields.value, fieldsBase, { ...saved }) : { ...saved };
-  fieldsBase = saved;
 }
 
 watch(selected, setFields);
@@ -177,6 +179,7 @@ function back(): void {
 }
 
 function toggle(key: OverrideFieldKey, collectedValue: string | null): void {
+  markTyped(key);
   if (fields.value[key] === null) {
     fields.value[key] = collectedValue ?? '';
   } else {
@@ -185,12 +188,15 @@ function toggle(key: OverrideFieldKey, collectedValue: string | null): void {
 }
 
 /**
- * After a write went through: the fields as sent become what the panel was
- * set from, so the list read next gives them what was stored and keeps only
- * what was typed since. Not when another video was opened meanwhile.
+ * After a write went through: a field stored as it was sent is no longer
+ * typed into, so the list read next gives it what was stored; one typed into
+ * after the write was sent stays. A delete stores nothing typed, and lets go
+ * of every field. Not when another video was opened meanwhile.
  */
-function baseOnceWritten(sent: OverrideFormFields, openedAt: number): void {
-  if (openedAt === opened) fieldsBase = sent;
+function typedOnceWritten(sent: OverrideFormFields | null, openedAt: number): void {
+  if (openedAt !== opened) return;
+
+  typed = sent === null ? new Set() : typedAfterWrite(typed, fields.value, sent);
 }
 
 async function save(): Promise<void> {
@@ -200,9 +206,7 @@ async function save(): Promise<void> {
   errorMessage.value = null;
   errorField.value = null;
 
-  // What is sent. A field typed into after this is kept when the list is read
-  // again - but only once the write has gone through: until then a list read
-  // that comes back still holds what was stored before (`baseOnceWritten`).
+  // What is sent: a field typed into after this stays typed into (`typedOnceWritten`).
   const sent = { ...fields.value };
   const openedAt = opened;
 
@@ -217,7 +221,7 @@ async function save(): Promise<void> {
       showToast('保存しました');
     }
 
-    baseOnceWritten(sent, openedAt);
+    typedOnceWritten(overridesNothing(sent) ? null : sent, openedAt);
     await load(requestedSort, true);
   } catch (error) {
     // A search or 再読み込み can open another video while this is on its way.
@@ -239,12 +243,11 @@ async function removeOverride(): Promise<void> {
 
   saving.value = true;
 
-  const sent = { ...fields.value };
   const openedAt = opened;
 
   try {
     await deleteJson(`/video-overrides/${encodeURIComponent(selectedId.value)}`);
-    baseOnceWritten(sent, openedAt);
+    typedOnceWritten(null, openedAt);
     await load(requestedSort, true);
     showToast('上書きを削除しました');
   } catch (error) {
@@ -373,7 +376,13 @@ const VideoPreview = defineAsyncComponent(() => import('../components/previews/V
               <span class="k">タイトル</span>
               <span class="vals">
                 <span class="collected" :class="{ struck: fields.title !== null }">{{ selected.title }}</span>
-                <input v-if="fields.title !== null" v-model="fields.title" type="text" aria-label="タイトルの上書き" />
+                <input
+                  v-if="fields.title !== null"
+                  v-model="fields.title"
+                  type="text"
+                  aria-label="タイトルの上書き"
+                  @input="markTyped('title')"
+                />
               </span>
               <button
                 class="toggle"
@@ -390,7 +399,12 @@ const VideoPreview = defineAsyncComponent(() => import('../components/previews/V
                 <span class="collected" :class="{ struck: fields.type !== null }">{{
                   selected.type ? TYPE_LABEL[selected.type] : '—'
                 }}</span>
-                <select v-if="fields.type !== null" v-model="fields.type" aria-label="種別の上書き">
+                <select
+                  v-if="fields.type !== null"
+                  v-model="fields.type"
+                  aria-label="種別の上書き"
+                  @change="markTyped('type')"
+                >
                   <option v-for="t in TYPES" :key="t" :value="t">{{ TYPE_LABEL[t] }}</option>
                 </select>
               </span>
@@ -409,7 +423,12 @@ const VideoPreview = defineAsyncComponent(() => import('../components/previews/V
                 <span class="collected" :class="{ struck: fields.availability !== null }">{{
                   AVAILABILITY_LABEL[selected.availability]
                 }}</span>
-                <select v-if="fields.availability !== null" v-model="fields.availability" aria-label="公開状況の上書き">
+                <select
+                  v-if="fields.availability !== null"
+                  v-model="fields.availability"
+                  aria-label="公開状況の上書き"
+                  @change="markTyped('availability')"
+                >
                   <option v-for="a in AVAILABILITIES" :key="a" :value="a">{{ AVAILABILITY_LABEL[a] }}</option>
                 </select>
               </span>
@@ -425,7 +444,7 @@ const VideoPreview = defineAsyncComponent(() => import('../components/previews/V
 
           <div class="field">
             <label for="f-memo">メモ（非公開）</label>
-            <textarea id="f-memo" v-model="fields.memo"></textarea>
+            <textarea id="f-memo" v-model="fields.memo" @input="markTyped('memo')"></textarea>
           </div>
         </div>
         <PreviewPane v-if="previewOpen">

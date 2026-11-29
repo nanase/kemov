@@ -4,8 +4,9 @@ import {
   fieldForSaveError,
   overridesNothing,
   toOverrideFormFields,
-  fieldsAfterReload,
+  fieldsOnReadAgain,
   savedOverrideFields,
+  typedAfterWrite,
   TYPE_LABEL,
   videosQuery,
   type VideoOverride,
@@ -90,45 +91,53 @@ describe('videosQuery', () => {
   });
 });
 
-describe('savedOverrideFields and fieldsAfterReload', () => {
-  const override: VideoOverride = {
-    videoId: 'vid1',
-    title: '上書き後の題',
-    type: null,
-    availability: null,
-    memo: null,
-    updatedAt: '2026-09-01T00:00:00Z',
-  };
-  const saved = savedOverrideFields(override);
+describe('savedOverrideFields', () => {
+  test('gives empty fields for a video with no override, and the override otherwise', () => {
+    const override: VideoOverride = {
+      videoId: 'vid1',
+      title: '上書き後の題',
+      type: null,
+      availability: null,
+      memo: null,
+      updatedAt: '2026-09-01T00:00:00Z',
+    };
 
-  test('gives empty fields for a video with no override', () => {
     expect(savedOverrideFields(null)).toEqual(emptyOverrideFields());
-    expect(saved).toEqual(toOverrideFormFields(override));
+    expect(savedOverrideFields(override)).toEqual(toOverrideFormFields(override));
+  });
+});
+
+describe('fieldsOnReadAgain', () => {
+  const fields = { ...emptyOverrideFields(), title: '打った題', memo: '前のメモ' };
+  const read = { ...emptyOverrideFields(), title: '別の画面の題', memo: '別の画面のメモ' };
+
+  test('keeps the fields typed into, and takes what was read for the rest', () => {
+    expect(fieldsOnReadAgain(fields, new Set(['title']), read)).toEqual({ ...read, title: '打った題' });
   });
 
-  test('takes what was read while the fields are still as they were set', () => {
-    const read = { ...saved, title: '別の画面で保存した題' };
-
-    expect(fieldsAfterReload(saved, saved, read)).toEqual(read);
+  test('takes what was read for every field when none was typed into', () => {
+    expect(fieldsOnReadAgain(fields, new Set(), read)).toEqual(read);
   });
 
-  test('keeps a field typed into since it was set, and takes what was read for the rest', () => {
-    const typed = { ...saved, memo: 'メモ' };
-    const read = { ...saved, title: '別の画面で保存した題', availability: 'private' };
+  test('keeps a field typed into even when it happens to equal what was read before', () => {
+    expect(fieldsOnReadAgain({ ...read, title: 'T0' }, new Set(['title']), read).title).toBe('T0');
+  });
+});
 
-    expect(fieldsAfterReload(typed, saved, read)).toEqual({ ...read, memo: 'メモ' });
-    expect(fieldsAfterReload(typed, saved, savedOverrideFields(null))).toEqual({
-      ...emptyOverrideFields(),
-      memo: 'メモ',
-    });
+describe('typedAfterWrite', () => {
+  const sent = { ...emptyOverrideFields(), title: '送った題', memo: 'メモ' };
+
+  test('lets go of the fields stored as they are', () => {
+    expect(typedAfterWrite(new Set(['title', 'memo']), sent, sent)).toEqual(new Set());
   });
 
-  test('takes what a save stored when nothing was typed after it was sent', () => {
-    const sent = { ...saved, title: '送った題' };
+  test('keeps a field typed into after the write was sent', () => {
+    expect(typedAfterWrite(new Set(['title', 'memo']), { ...sent, memo: '後で打ったメモ' }, sent)).toEqual(
+      new Set(['memo']),
+    );
+  });
 
-    expect(fieldsAfterReload(sent, sent, { ...sent, title: '送った題（整えた後）' })).toEqual({
-      ...sent,
-      title: '送った題（整えた後）',
-    });
+  test('never marks a field that was not typed into', () => {
+    expect(typedAfterWrite(new Set(), { ...sent, title: '読み直しで入った題' }, sent)).toEqual(new Set());
   });
 });

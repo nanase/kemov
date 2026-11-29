@@ -56,21 +56,40 @@ export function savedOverrideFields(override: VideoOverride | null): OverrideFor
   return override === null ? emptyOverrideFields() : toOverrideFormFields(override);
 }
 
+/** A field of the panel. */
+export type OverrideFormKey = keyof OverrideFormFields;
+
+const FORM_KEYS: readonly OverrideFormKey[] = ['title', 'type', 'availability', 'memo'];
+
 /**
  * The panel's fields after the open video is read again (#322): a sort, a
- * search, a reload or a save. `base` is what the fields were set from - the
- * saved override, or what a save sent. Field by field: one still as `base`
- * takes what was read, so a change saved on another screen shows; one typed
- * into since is kept, so reading the list again never throws away an edit.
+ * search, a reload or a write. Each field `typed` holds - typed into, toggled
+ * or chosen by a person since it was last saved - stays as it is; every other
+ * field takes what was read, so a change another screen saved shows. Nothing
+ * here compares values, so the order a read and a write come back in does not
+ * matter.
  */
-export function fieldsAfterReload(
+export function fieldsOnReadAgain(
   fields: OverrideFormFields,
-  base: OverrideFormFields,
+  typed: ReadonlySet<OverrideFormKey>,
   saved: OverrideFormFields,
 ): OverrideFormFields {
-  const pick = (key: keyof OverrideFormFields): string | null => (fields[key] === base[key] ? saved[key] : fields[key]);
+  const pick = (key: OverrideFormKey): string | null => (typed.has(key) ? fields[key] : saved[key]);
 
   return { title: pick('title'), type: pick('type'), availability: pick('availability'), memo: pick('memo') };
+}
+
+/**
+ * The fields still typed into once a write went through: those whose value
+ * differs from what was sent, typed into after it was sent. The rest were
+ * stored, and take what is read next.
+ */
+export function typedAfterWrite(
+  typed: ReadonlySet<OverrideFormKey>,
+  fields: OverrideFormFields,
+  sent: OverrideFormFields,
+): Set<OverrideFormKey> {
+  return new Set(FORM_KEYS.filter((key) => typed.has(key) && fields[key] !== sent[key]));
 }
 
 export const TYPE_LABEL: Readonly<Record<string, string>> = { video: '動画', streaming: '配信', shorts: 'ショート' };

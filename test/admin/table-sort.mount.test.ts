@@ -654,6 +654,68 @@ describe('配信・動画', () => {
       else write.failed();
     });
 
+    // Another screen saves a field this panel did not touch while the write is
+    // on its way, and the list read gives it to the panel. Once the write goes
+    // through, that field takes what is stored, not what it was given.
+    const SAME_AND_HELD = {
+      ...SAME,
+      'sort that leaves it off the page': { prepare: async () => {}, start: () => press('タイトル') },
+    };
+    const STORED = {
+      save: {
+        edit: () => memo().setValue('打ったメモ'),
+        go: () => button('保存').trigger('click'),
+        elsewhere: { title: '別の画面の題' },
+        stored: () => {
+          expect(titleInput().element.value).toBe('既存の題');
+          expect(memo().element.value).toBe('打ったメモ');
+        },
+      },
+      'save with every override off': {
+        edit: () => wrapper.find('button[aria-label="タイトルの上書き"]').trigger('click'),
+        go: () => button('保存').trigger('click'),
+        elsewhere: { memo: '別の画面のメモ' },
+        stored: () => {
+          expect(titleInput().exists()).toBe(false);
+          expect(memo().element.value).toBe('');
+        },
+      },
+      上書きを削除: {
+        edit: () => memo().setValue('打ったメモ'),
+        go: () => button('上書きを削除').trigger('click'),
+        elsewhere: { title: '別の画面の題' },
+        stored: () => {
+          expect(titleInput().exists()).toBe(false);
+          expect(memo().element.value).toBe('');
+        },
+      },
+    };
+
+    test.each(
+      Object.entries(SAME_AND_HELD).flatMap(([readName, read]) =>
+        Object.entries(STORED).map(([writeName, write]) => [readName, writeName, read, write] as const),
+      ),
+    )(
+      'shows what is stored once a %s brings in a save on another screen during a %s that goes through',
+      async (...args) => {
+        const [, , read, write] = args;
+
+        overrides = [override('vid1', '既存の題'), override('vid2', 'B0')];
+        await press('公開');
+        await read.prepare();
+        await write.edit();
+        holding = /^GET \/videos|^PUT |^DELETE /;
+        await read.start();
+        await write.go();
+        await flushPromises();
+        overrides = [{ ...override('vid1', '既存の題'), ...write.elsewhere }, override('vid2', 'B0')];
+        await release(/^GET \/videos/);
+        await release();
+
+        write.stored();
+      },
+    );
+
     test.each(cases(OTHER))('leaves the video %s opens alone when a %s on the one before %s', async (...args) => {
       const [, , , read, write, ok] = args;
 
