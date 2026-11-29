@@ -308,11 +308,13 @@ describe('配信・動画', () => {
         await flushPromises();
       },
     ],
+    ['a sort that leaves the open video off the page', () => press('タイトル')],
   ])('takes a field saved elsewhere and keeps the one typed into, after %s', async (_, readAgain) => {
     await memo().setValue('打ったメモ');
     savedElsewhere();
     await readAgain();
 
+    expect(wrapper.find('.inspector-head h3').text()).toBe('別の画面の題');
     expect(memo().element.value).toBe('打ったメモ');
     expect(titleInput().element.value).toBe('別の画面の題');
   });
@@ -346,6 +348,19 @@ describe('配信・動画', () => {
 
     expect(titleInput().element.value).toBe('送った題');
     expect(memo().element.value).toBe('送った後に打ったメモ');
+  });
+
+  test('takes what a save stored for an open video the sort left off the page', async () => {
+    await press('タイトル');
+    await typeTitle(' 送った題 ');
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '保存')!
+      .trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('.inspector-head h3').text()).toBe('送った題');
+    expect(titleInput().element.value).toBe('送った題');
   });
 
   test('does not sort while a save is on its way', async () => {

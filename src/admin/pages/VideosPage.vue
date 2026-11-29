@@ -72,7 +72,8 @@ const selectedOverride = computed(() =>
 // What `fields` were last set from: the saved override, or what a save sent.
 let fieldsBase = emptyOverrideFields();
 
-watch(selected, (video, previous) => {
+/** Sets the panel's fields for `video`, read again when it is `previous` (lib/videos.ts's `fieldsAfterReload`). */
+function setFields(video: CollectedVideo | null, previous: CollectedVideo | null | undefined): void {
   errorMessage.value = null;
   errorField.value = null;
 
@@ -90,7 +91,9 @@ watch(selected, (video, previous) => {
   fields.value =
     video.videoId === previous?.videoId ? fieldsAfterReload(fields.value, fieldsBase, { ...saved }) : { ...saved };
   fieldsBase = saved;
-});
+}
+
+watch(selected, setFields);
 
 async function fetchOverrides(): Promise<Map<string, VideoOverride>> {
   const body = await getJson<{ videoOverrides: VideoOverride[] }>('/video-overrides');
@@ -139,6 +142,10 @@ async function load(order: SortState<VideoSortKey> = requestedSort, keepSelected
         heldVideo.value = null;
         selectedId.value = videos.value.length > 0 ? videos.value[0]!.videoId : null;
         detail.value = false;
+      } else {
+        // The held video is still the same object, so the watcher above does
+        // not run: its override was read again all the same.
+        setFields(heldVideo.value, heldVideo.value);
       }
     }
   } catch (error) {
