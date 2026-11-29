@@ -43,6 +43,7 @@ import {
 import { showToast } from '../lib/toast';
 import { confirmDiscard, useUnsavedGuard } from '../lib/unsaved-guard';
 
+import DateField from './DateField.vue';
 import DeleteButton from './DeleteButton.vue';
 import SplitHandle from './SplitHandle.vue';
 
@@ -417,11 +418,10 @@ const previewEvent = computed(() => {
         <div class="row2">
           <div class="field">
             <label for="m-date">達成日</label>
-            <input
+            <DateField
               id="m-date"
               v-model="fields.reachedDate"
-              type="text"
-              :placeholder="fields.datePrecision === 'month' ? 'YYYY-MM' : 'YYYY-MM-DD'"
+              :precision="fields.datePrecision"
               :aria-invalid="invalid('reachedDate')"
               :aria-describedby="reasonIds('reachedDate')"
             />

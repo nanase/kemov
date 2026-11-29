@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 
+import DateField from '../components/DateField.vue';
 import SplitHandle from '../components/SplitHandle.vue';
 import { AdminApiError, getJson } from '../lib/api';
 import { useCrumbDetail } from '../lib/crumb';
@@ -148,8 +149,8 @@ useCrumbDetail(() => (selectedId.value === null ? null : `版 #${selectedId.valu
           <option value="">すべての action</option>
           <option v-for="a in ACTIONS" :key="a" :value="a">{{ actionLabel(a) }}</option>
         </select>
-        <input v-model="fromFilter" type="text" class="btn" placeholder="from (YYYY-MM-DD)" aria-label="from" />
-        <input v-model="toFilter" type="text" class="btn" placeholder="to (YYYY-MM-DD)" aria-label="to" />
+        <label class="date-filter">from <DateField v-model="fromFilter" class="btn" /></label>
+        <label class="date-filter">to <DateField v-model="toFilter" class="btn" /></label>
         <span class="grow"></span>
         <span class="sub num">{{ revisions.length }} 件</span>
       </div>

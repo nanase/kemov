@@ -403,12 +403,22 @@ textarea {
 }
 
 .toolbar select,
-.toolbar input[type='text'] {
+.toolbar input[type='text'],
+.toolbar input[type='date'] {
   min-height: 34px;
   padding: 4px 10px;
   border: 1px solid var(--k-line-2);
   border-radius: 8px;
   background: var(--k-surface);
+}
+
+/* A date the toolbar narrows by, named beside its field (#319): a date field has no placeholder to name it. */
+.toolbar .date-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--k-text-2);
+  font-size: var(--a-small);
 }
 
 .seg {
@@ -833,6 +843,8 @@ table.grid input[type='checkbox'] {
 }
 
 .field input[type='text'],
+.field input[type='date'],
+.field input[type='month'],
 .field textarea,
 .field select {
   width: 100%;

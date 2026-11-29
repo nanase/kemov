@@ -35,6 +35,7 @@ import { todayJst } from '../lib/snapshots';
 import { showToast } from '../lib/toast';
 import { confirmDiscard, useUnsavedGuard } from '../lib/unsaved-guard';
 
+import DateField from './DateField.vue';
 import DeleteButton from './DeleteButton.vue';
 import SplitHandle from './SplitHandle.vue';
 
@@ -332,10 +333,10 @@ const FootprintsPreview = defineAsyncComponent(() => import('./previews/Footprin
         <div class="row2">
           <div class="field">
             <label for="f-date">日付</label>
-            <input
+            <DateField
               id="f-date"
               v-model="fields.startDate"
-              type="text"
+              :precision="fields.datePrecision"
               :aria-invalid="invalid('startDate')"
               :aria-describedby="reasonIds('startDate')"
             />
