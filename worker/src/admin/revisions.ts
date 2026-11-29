@@ -20,8 +20,8 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 
 // The 版の履歴 screen's columns (#322). entity and action sort by the order
-// ../lib/revision.ts defines them in, which the screen's filters list them in;
-// equal values keep the history's own order, newest first.
+// ../lib/revision.ts defines them in; equal values keep the history's own
+// order, newest first.
 const REVISION_SORTS = ['createdAt', 'entity', 'entityKey', 'action', 'createdVia'] as const;
 
 type RevisionSort = (typeof REVISION_SORTS)[number];

@@ -52,8 +52,8 @@ const EDITABLE_OVERRIDE_KEYS = ['title', 'type', 'availability', 'memo'] as cons
 
 type EditableOverrideKey = (typeof EDITABLE_OVERRIDE_KEYS)[number];
 
-const TYPES = ['video', 'streaming', 'shorts'];
-const AVAILABILITIES = ['public', 'membership', 'private', 'unavailable'];
+export const TYPES = ['video', 'streaming', 'shorts'];
+export const AVAILABILITIES = ['public', 'membership', 'private', 'unavailable'];
 
 /** What is wrong with one field's value, or null when it is fine - the same rules the CHECKs in migrations/0004 enforce. */
 function overrideFieldProblem(key: EditableOverrideKey, value: unknown): Refusal | null {

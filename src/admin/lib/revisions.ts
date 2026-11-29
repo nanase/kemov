@@ -121,7 +121,7 @@ const targetRank = rankOf(Object.keys(TARGET_LABEL));
 
 export type PublicationSortKey = 'publishedAt' | 'target' | 'objectKey' | 'size';
 
-/** 公開の記録's columns (#322), sorted on the screen: the worker answers it whole, up to 200 rows. */
+/** 公開の記録's columns (#322), sorted on the screen among the rows read. */
 export const PUBLICATION_COLUMNS: SortColumns<Publication, PublicationSortKey> = {
   publishedAt: { value: (p) => p.publishedAt },
   target: { value: (p) => targetRank(p.target) },
@@ -129,5 +129,5 @@ export const PUBLICATION_COLUMNS: SortColumns<Publication, PublicationSortKey> =
   size: { value: (p) => p.byteLength },
 };
 
-/** The order the worker answers in, newest first. */
+/** Where the table starts: on the column the rows are read in by, so they stay as they came until a heading is pressed. */
 export const PUBLICATION_SORT: SortState<PublicationSortKey> = { key: 'publishedAt', dir: 'desc' };

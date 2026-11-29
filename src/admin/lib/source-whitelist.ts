@@ -70,5 +70,5 @@ export const WHITELIST_COLUMNS: SortColumns<SourceWhitelistEntry, WhitelistSortK
   createdAt: { value: (e) => e.createdAt },
 };
 
-/** The order the worker answers in, the order the entries were added. */
+/** Where the table starts: on the column the rows are read in by, so they stay as they came until a heading is pressed. */
 export const WHITELIST_SORT: SortState<WhitelistSortKey> = { key: 'createdAt', dir: 'asc' };

@@ -26,7 +26,7 @@ export interface PublishMark {
   tone: 'draft' | 'published';
 }
 
-/** A row's status as a table sorts it (#322): 下書き before 公開中, the order the status filters list them in. */
+/** A row's status as a table sorts it (#322): 下書き before 公開中. */
 export const statusRank = rankOf(['draft', 'published']);
 
 /**

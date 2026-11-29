@@ -3,6 +3,7 @@ import type { Env } from '../lib/env';
 import { jsonResponse } from '../lib/json';
 import { rankSql, readListSort, type ListDir } from '../lib/list-sort';
 import { LOAD_FAILED, MEMBER_NOT_FOUND_TEXT, QUERY_TOO_LONG_TEXT, refusal, refuse } from '../lib/refusal';
+import { AVAILABILITIES, TYPES } from './video-overrides';
 
 /**
  * Reading `video` for the 配信・動画 screen to pick one from (#144's data
@@ -26,8 +27,8 @@ const DEFAULT_LIMIT = 50;
 // the escaped, `%`-wrapped pattern this function actually sends.
 const D1_LIKE_PATTERN_BYTE_LIMIT = 50;
 
-// The 配信・動画 screen's columns (#322). A kind sorts by the order its CHECK
-// lists it in, which is the screen's too; equal values keep the list's own
+// The 配信・動画 screen's columns (#322). A kind sorts by the order the values
+// an override may take are listed in; equal values keep the list's own
 // order, newest first.
 const VIDEO_SORTS = ['title', 'publishedAt', 'type', 'availability', 'override'] as const;
 
@@ -37,8 +38,8 @@ const VIDEO_ORDER: Record<VideoSort, (dir: ListDir) => string> = {
   title: (dir) => `title ${dir}`,
   publishedAt: (dir) => `published_at ${dir}`,
   // A video not yet classified has no type, and goes last both ways.
-  type: (dir) => `type IS NULL, ${rankSql('type', ['video', 'streaming', 'shorts'])} ${dir}`,
-  availability: (dir) => `${rankSql('availability', ['public', 'membership', 'private', 'unavailable'])} ${dir}`,
+  type: (dir) => `type IS NULL, ${rankSql('type', TYPES)} ${dir}`,
+  availability: (dir) => `${rankSql('availability', AVAILABILITIES)} ${dir}`,
   // The column is empty for a video with no override, and an empty cell goes last both ways.
   override: () => 'NOT EXISTS (SELECT 1 FROM video_override o WHERE o.video_id = video.video_id)',
 };

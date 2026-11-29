@@ -52,7 +52,7 @@ function isEmpty(value: SortValue): value is null | '' {
  * Compares two values for `dir`. An empty value goes after every other in both
  * directions. Text that is not read as words is compared by code point, which
  * keeps a month-only date (`2024-05`) before the days in it (`2024-05-01`), as
- * the worker's ORDER BY does.
+ * SQLite orders the same text.
  */
 export function compareValues(a: SortValue, b: SortValue, dir: SortDir, text = false): number {
   if (isEmpty(a) || isEmpty(b)) return Number(isEmpty(a)) - Number(isEmpty(b));
@@ -68,7 +68,7 @@ export function compareValues(a: SortValue, b: SortValue, dir: SortDir, text = f
 
 /**
  * A column of kinds (a status, a kind of event) sorts by the order the kinds
- * are defined in, as the filters list them, not by their labels. A value the
+ * are defined in, not by their labels. A value the
  * list does not hold has no rank and goes last.
  */
 export function rankOf(order: readonly string[]): (value: string | null) => number | null {

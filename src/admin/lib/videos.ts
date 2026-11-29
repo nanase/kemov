@@ -81,9 +81,9 @@ export function fieldForSaveError(detail: string): OverrideFieldKey | null {
 export type VideoSortKey = 'title' | 'publishedAt' | 'type' | 'availability' | 'override';
 
 /**
- * The list is sorted by the worker (#322): it answers the first 50 videos of
- * the order asked for, and sorting those on the screen would not reach the
- * rest. Newest first is the worker's own default.
+ * The list is sorted by the worker (#322): it answers only the first page of
+ * the order asked for, and sorting that page on the screen would not reach
+ * the rest. Newest first is the worker's own default.
  */
 export const VIDEO_SORT: SortState<VideoSortKey> = { key: 'publishedAt', dir: 'desc' };
 
