@@ -431,7 +431,7 @@ export async function validatedSavedFields(
   const kinds = new Map(events.results.map((row) => [row.event_id, row.kind]));
 
   return new Map(
-    read.map(([milestoneId, fields]) => {
+    read.map(([milestoneId, fields]): [number, MilestoneFields | { error: Refusal }] => {
       if ('error' in fields) return [milestoneId, fields];
 
       if (!channelIds.has(fields.channelId)) {
@@ -573,20 +573,6 @@ export async function newestRevisionOf(env: Env, milestoneId: number): Promise<n
     .first<{ revision_id: number }>();
 
   return row!.revision_id;
-}
-
-/** `newestRevisionOf` for several milestones at once, keyed by milestone_id: 0 for one with none. */
-export async function newestRevisionsOf(env: Env, milestoneIds: readonly number[]): Promise<Map<number, number>> {
-  const { results } = await env.DB.prepare(
-    `SELECT entity_key, MAX(revision_id) AS revision_id FROM revision
-      WHERE entity = 'subscriber_milestone' AND entity_key IN (SELECT value FROM json_each(?1))
-      GROUP BY entity_key`,
-  )
-    .bind(JSON.stringify(milestoneIds.map(String)))
-    .all<{ entity_key: string; revision_id: number }>();
-  const byKey = new Map(results.map((row) => [row.entity_key, row.revision_id]));
-
-  return new Map(milestoneIds.map((milestoneId) => [milestoneId, byKey.get(String(milestoneId)) ?? 0]));
 }
 
 /**

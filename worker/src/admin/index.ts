@@ -8,7 +8,14 @@ import { lookupChannel } from './channel-lookup';
 import { ackCollectTask, listCollectTasks, markCollectTaskUnavailable, retryCollectTask } from './collect-tasks';
 import { listDrafts } from './drafts';
 import { createEvent, deleteEvent, getEvent, listEvents, noEventResponse } from './footprints';
-import { pendingFootprints, publishEvent, publishFootprintsNow, saveEvent, withdrawEvent } from './footprints-publish';
+import {
+  pendingFootprints,
+  publishEvent,
+  publishEventsInBulk,
+  publishFootprintsNow,
+  saveEvent,
+  withdrawEvent,
+} from './footprints-publish';
 import { createPerson, deletePerson, getPerson, listPeople, noPersonResponse, updatePerson } from './genet-people';
 import {
   pendingGenetMusic,
@@ -192,6 +199,14 @@ export async function handleAdminRequest(
     if (request.method !== 'GET') return methodNotAllowed(request, 'GET');
 
     return await pendingFootprints(env);
+  }
+
+  if (segments.length === 4 && name === 'footprints' && sub === 'bulk-publish') {
+    if (request.method !== 'POST') return methodNotAllowed(request, 'POST');
+
+    const body = await readJsonObject(request);
+
+    return 'error' in body ? body.error : await publishEventsInBulk(env, body.value, instant);
   }
 
   if (segments.length === 4 && name === 'footprints' && sub === 'publish') {

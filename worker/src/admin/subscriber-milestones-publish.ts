@@ -18,6 +18,7 @@ import {
   isBehind,
   latestRevisions,
   liveBodies,
+  newestRevisionsOf,
   publishChange,
   republish,
   type LatestRevisionRow,
@@ -31,7 +32,6 @@ import {
   readMilestone,
   readMilestones,
   newestRevisionOf,
-  newestRevisionsOf,
   NO_MILESTONE_TEXT,
   noMilestoneResponse,
   savedRow,
@@ -620,7 +620,7 @@ export async function publishMilestonesInBulk(
   if ('error' in ids) return ids.error;
 
   // The newest revisions before the rows, as `publishMilestone` reads them.
-  const revisionsBefore = await newestRevisionsOf(env, ids);
+  const revisionsBefore = await newestRevisionsOf(env, 'subscriber_milestone', ids.map(String));
   const saved = await readMilestones(env, ids);
   const drafts = ids.flatMap((milestoneId) => {
     const row = saved.get(milestoneId);
@@ -677,7 +677,7 @@ export async function publishMilestonesInBulk(
       continue;
     }
 
-    const revisionBefore = revisionsBefore.get(milestoneId)!;
+    const revisionBefore = revisionsBefore.get(String(milestoneId))!;
     const held = { whileVersion: existing.milestone.edit_version };
 
     steps.push({

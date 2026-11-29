@@ -224,6 +224,28 @@ async function latestRevisionsOf(env: Env, entities: readonly RevisionEntity[]):
   return results;
 }
 
+/**
+ * The newest `revision_id` of each of `keys` of `entity`, 0 for one with
+ * none - what a publish holds its row to (`whileRevision`), for several rows
+ * at once (#321). One query, whatever the number of keys.
+ */
+export async function newestRevisionsOf(
+  env: Env,
+  entity: RevisionEntity,
+  keys: readonly string[],
+): Promise<Map<string, number>> {
+  const { results } = await env.DB.prepare(
+    `SELECT entity_key, MAX(revision_id) AS revision_id FROM revision
+      WHERE entity = ?1 AND entity_key IN (SELECT value FROM json_each(?2))
+      GROUP BY entity_key`,
+  )
+    .bind(entity, JSON.stringify(keys))
+    .all<{ entity_key: string; revision_id: number }>();
+  const byKey = new Map(results.map((row) => [row.entity_key, row.revision_id]));
+
+  return new Map(keys.map((key) => [key, byKey.get(key) ?? 0]));
+}
+
 /** The latest revisions `target`'s JSON is built from: `entity`'s and `alsoBuiltFrom`'s. */
 function builtFrom(env: Env, target: PublishTarget): Promise<LatestRevisionRow[]> {
   return latestRevisionsOf(env, [target.entity, ...(target.alsoBuiltFrom ?? [])]);

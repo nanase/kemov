@@ -4,8 +4,10 @@ import { refusal, refuse } from '../lib/refusal';
 import { readSourceWhitelist, sourcesEnough } from '../lib/source-whitelist';
 import { formatTimestamp } from '../lib/time';
 import { heldToVersion, writtenAt, type HeldToVersion } from '../lib/edit-version';
+import { bulkResponse, publishInBulk, readBulkIds, type BulkStep } from './bulk-publish';
 import {
   newestRevisionOf,
+  NO_EVENT_TEXT,
   noEventResponse,
   present,
   publicShapeOf,
@@ -15,6 +17,7 @@ import {
   saveStatements,
   updateEvent,
   validatedFields,
+  validatedSavedFields,
   withFields,
   type EventFields,
   type EventStatus,
@@ -24,6 +27,7 @@ import {
   latestRevisions,
   liveBodies,
   isBehind,
+  newestRevisionsOf,
   publishChange,
   republish,
   type LatestRevisionRow,
@@ -460,6 +464,113 @@ export async function publishEvent(
   if ('error' in fields) return fields.error;
 
   return await saveAndPublish(env, existing, revisionBefore, held, fields, now);
+}
+
+function isEventId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+/**
+ * POST /admin/api/footprints/bulk-publish - まとめて公開 (#321): `{ ids }`,
+ * the events ticked on the list in the order it shows them, each published
+ * as it is saved, in this one request - subscriber-milestones-publish.ts's
+ * `publishMilestonesInBulk` for あしあと, with the same answer for each row.
+ * A refused event is not saved, and an event that is gone, or whose saved
+ * fields a save would no longer accept (a member no longer on the list), is
+ * where the request stops.
+ *
+ * The milestones JSON is built again once, after the timeline was, as each
+ * event's own 「公開」 does (`republishMilestonesForEvents`).
+ */
+export async function publishEventsInBulk(env: Env, body: Record<string, unknown>, now: Date): Promise<Response> {
+  const ids = readBulkIds(body, isEventId);
+
+  if ('error' in ids) return ids.error;
+
+  // The newest revisions before the rows, as `publishEvent` reads them.
+  const revisionsBefore = await newestRevisionsOf(env, 'footprints_event', ids.map(String));
+  const saved = await readEvents(env, ids);
+  const drafts = ids.flatMap((eventId) => {
+    const row = saved.get(eventId);
+
+    return row?.event.status === 'draft' ? [row] : [];
+  });
+  const [validated, whitelist] = await Promise.all([validatedSavedFields(env, drafts), readSourceWhitelist(env)]);
+  const steps: BulkStep<number>[] = [];
+
+  for (const eventId of ids) {
+    const existing = saved.get(eventId);
+
+    if (existing === undefined) {
+      steps.push({ key: eventId, result: 'stopped', error: NO_EVENT_TEXT });
+      break;
+    }
+
+    if (existing.event.status !== 'draft') {
+      steps.push({ key: eventId, result: 'already_published' });
+      continue;
+    }
+
+    const fields = validated.get(eventId)!;
+
+    if ('error' in fields) {
+      steps.push({ key: eventId, result: 'stopped', error: fields.error.message });
+      break;
+    }
+
+    const next = withFields(existing, fields, 'published');
+    const problems = publishProblems(next);
+
+    if (problems.length > 0) {
+      steps.push({ key: eventId, result: 'refused', error: problems.map((p) => p.message).join(' / ') });
+      continue;
+    }
+
+    const revisionBefore = revisionsBefore.get(String(eventId))!;
+    const held = { whileVersion: existing.event.edit_version };
+
+    steps.push({
+      key: eventId,
+      publish: {
+        change: {
+          key: String(eventId),
+          action: 'publish',
+          body: publicShapeOf(next, whitelist),
+          whileRow: leftAs('published', revisionBefore, held),
+        },
+        rowStatements: saveStatements(env, eventId, fields, {
+          status: 'published',
+          whileStatus: 'draft',
+          whileRevision: revisionBefore,
+          ...held,
+        }),
+      },
+    });
+  }
+
+  const rows = await publishInBulk(
+    env,
+    {
+      target: footprintsTarget(whitelist),
+      async gone(env, keys) {
+        const rows = await readEvents(env, keys);
+
+        return new Set(keys.filter((key) => !rows.has(key)));
+      },
+      goneText: NO_EVENT_TEXT,
+      notWrittenText: NOT_WRITTEN_TEXT,
+    },
+    steps,
+    now,
+  );
+
+  // Recorded: the timeline may have moved on, even for a row whose revision
+  // was not logged, since the rebuild takes in other requests' too.
+  if (rows.some((row) => row.result === 'published' || row.result === 'failed')) {
+    await republishMilestonesForEvents(env, now);
+  }
+
+  return bulkResponse(rows);
 }
 
 /**
