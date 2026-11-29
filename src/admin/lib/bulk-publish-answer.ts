@@ -35,8 +35,9 @@ export interface BulkRowAnswer<K> {
 export interface BulkPublishAnswer<K> {
   rows: BulkRowAnswer<K>[];
   /**
-   * The rows were recorded, but the public JSON could not be brought up to
-   * date with them. The screen sends no more rows after it.
+   * The public JSON could not be brought up to date with what was recorded
+   * after the batch - whether or not any row of it was. The screen sends no
+   * more rows after it.
    */
   behind: boolean;
 }
