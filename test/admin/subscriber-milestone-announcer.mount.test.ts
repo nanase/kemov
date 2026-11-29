@@ -34,6 +34,8 @@ function milestone(overrides: Partial<SubscriberMilestone> = {}): SubscriberMile
 
 let row: SubscriberMilestone;
 const requests: string[] = [];
+/** What a 保存 is answered with: refused as changed by another screen, which has saved `row` meanwhile. */
+const SAVE_REFUSED = { error: '他の画面で変更されています', detail: 'edit_version moved', changedElsewhere: true };
 
 function answerFor(request: string): unknown {
   if (request.startsWith('GET /subscribers/milestones')) return { milestones: [row] };
@@ -51,6 +53,10 @@ const fakeFetch = vi.fn<typeof fetch>(async (input, init) => {
   const request = `${init?.method ?? 'GET'} ${String(input).replace(/^\/admin\/api/, '')}`;
 
   requests.push(request);
+
+  if (request === 'PUT /subscribers/milestones/1') {
+    return new Response(JSON.stringify(SAVE_REFUSED), { status: 409, headers: { 'content-type': 'application/json' } });
+  }
 
   return new Response(JSON.stringify(answerFor(request)), {
     status: 200,
@@ -99,12 +105,40 @@ describe('SubscriberMilestoneInspector.vue, read off the channel page', () => {
     expect(wrapper.get<HTMLOptionElement>('#m-prec option[value="month"]').element.disabled).toBe(true);
   });
 
-  test('lets the month be chosen again for a listener', async () => {
+  test('gives the month back, and lets it be chosen, once another announcer is chosen again', async () => {
     await open();
     await wrapper.get('#m-by').setValue('channel_page');
     await wrapper.get('#m-by').setValue('listener');
 
+    expect(wrapper.get<HTMLSelectElement>('#m-prec').element.value).toBe('month');
     expect(wrapper.get<HTMLOptionElement>('#m-prec option[value="month"]').element.disabled).toBe(false);
+  });
+
+  test('keeps a listener at the day it was set to by hand', async () => {
+    await open();
+    await wrapper.get('#m-prec').setValue('day');
+    await wrapper.get('#m-by').setValue('channel_page');
+    await wrapper.get('#m-by').setValue('listener');
+
+    expect(wrapper.get<HTMLSelectElement>('#m-prec').element.value).toBe('day');
+  });
+
+  test("holds the date to the day when a refetch brings another screen's month in", async () => {
+    row = milestone({ datePrecision: 'day', reachedDate: '2024-01-10' });
+    await open();
+    await wrapper.get('#m-by').setValue('channel_page');
+
+    // Another screen saves the month meanwhile, and this one's 保存 is refused for it.
+    row = milestone({ datePrecision: 'month', reachedDate: '2024-01', version: 2 });
+    await wrapper
+      .findAll('.inspector-foot button')
+      .find((b) => b.text() === '保存')!
+      .trigger('click');
+    await flushPromises();
+
+    expect(requests.filter((r) => r.startsWith('GET /subscribers/milestones')).length).toBeGreaterThan(1);
+    expect(wrapper.get<HTMLSelectElement>('#m-by').element.value).toBe('channel_page');
+    expect(wrapper.get<HTMLSelectElement>('#m-prec').element.value).toBe('day');
   });
 
   test('says no source is enough, and asks the worker nothing for it', async () => {

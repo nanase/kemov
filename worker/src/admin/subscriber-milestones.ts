@@ -336,7 +336,7 @@ function milestoneFieldsProblem(fields: MilestoneFields): Refusal | null {
     return malformed(`announcedBy must be one of ${ANNOUNCERS.join(', ')}`);
   }
 
-  // The screen does not let this be chosen, so it names nothing a person
+  // The screen holds it to the day itself, so this names nothing a person
   // could correct there.
   if (fields.announcedBy === 'channel_page' && fields.datePrecision !== 'day') {
     return malformed('datePrecision must be day when announcedBy is channel_page');

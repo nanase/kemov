@@ -140,13 +140,30 @@ watch(
   },
 );
 
-// Choosing an announcer that holds the date to the day sets it so; the
-// month cannot then be chosen (the template disables it).
+// Choosing an announcer that holds the date to the day sets it so, and the
+// month cannot then be chosen (the template disables it). Watched with the
+// precision too: a refetch can bring another screen's month in under the
+// announcer typed here. Choosing another announcer again gives back the
+// precision it had before, so that its date still fits it.
 const fixedPrecision = computed(() => precisionFixedBy(fields.value.announcedBy));
+let precisionBeforeFixed: string | null = null;
 
-watch(fixedPrecision, (precision) => {
-  if (precision !== null) fields.value.datePrecision = precision;
-});
+// Fields put in place whole - discarded, or read again - are not this
+// choice's to undo. Before the watch below, so that it runs first.
+watch(fields, () => (precisionBeforeFixed = null));
+
+watch(
+  () => [fixedPrecision.value, fields.value.datePrecision] as const,
+  ([fixed, precision], [fixedBefore]) => {
+    if (fixed !== null && precision !== fixed) {
+      if (fixedBefore === null) precisionBeforeFixed = precision;
+      fields.value.datePrecision = fixed;
+    } else if (fixed === null && fixedBefore !== null && precisionBeforeFixed !== null) {
+      fields.value.datePrecision = precisionBeforeFixed;
+      precisionBeforeFixed = null;
+    }
+  },
+);
 
 const milestoneId = computed(() => props.milestone?.milestoneId ?? null);
 const changedSincePublish = computed(
