@@ -161,6 +161,31 @@ describe('SubscriberMilestoneInspector.vue, read off the channel page', () => {
     expect(wrapper.get<HTMLSelectElement>('#m-prec').element.value).toBe('month');
   });
 
+  test('forgets the month chosen before, once what was typed is discarded', async () => {
+    vi.stubGlobal('confirm', () => true);
+    row = milestone({ announcedBy: 'channel_page', datePrecision: 'day', reachedDate: '2024-01-10' });
+    await open();
+
+    // Typed: a month for a listener, then back to the channel page, and a count.
+    await wrapper.get('#m-by').setValue('listener');
+    await wrapper.get('#m-prec').setValue('month');
+    await wrapper.get('#m-by').setValue('channel_page');
+    await wrapper.get('#m-count').setValue('12000');
+
+    // A filter that keeps the row asks to discard it, and the row is shown as saved.
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '下書き')!
+      .trigger('click');
+    await flushPromises();
+
+    expect(wrapper.get<HTMLInputElement>('#m-count').element.value).toBe('10000');
+
+    await wrapper.get('#m-by').setValue('listener');
+
+    expect(wrapper.get<HTMLSelectElement>('#m-prec').element.value).toBe('day');
+  });
+
   test('says no source is enough, and asks the worker nothing for it', async () => {
     await open();
     await wrapper.get('#m-by').setValue('channel_page');

@@ -100,6 +100,13 @@ const invalidFields = ref<readonly MilestoneFieldKey[]>([]);
 const clashes = ref<readonly (keyof MilestoneFormFields)[]>([]);
 /** What the last request sent, when it saved it (`sentFieldsSaved`): the read after it follows the row as the worker saved it (`fieldsAfterSave`). */
 let savedSent: MilestoneFormFields | null = null;
+/**
+ * 日付の精度 as it was before an announcer that holds the date to the day
+ * was chosen, given back when another one is chosen again (#318). It belongs
+ * to the fields as typed: fields put in place whole forget it, but for a read
+ * that keeps that announcer.
+ */
+let precisionBeforeFixed: string | null = null;
 
 /** Against the saved row, or a new milestone's blank fields: anything typed into a new one is unsaved. */
 const dirty = computed(() => !sameFields(fields.value, initialFields()));
@@ -110,6 +117,7 @@ useUnsavedGuard(
     // What was thrown away was typed over the row as shown, not over a save
     // the next read would answer (`savedSent`).
     savedSent = null;
+    precisionBeforeFixed = null;
     fields.value = initialFields();
   },
 );
@@ -125,6 +133,7 @@ watch(
   (after, before) => {
     if (after === null || before === null || after.milestoneId !== before.milestoneId) {
       savedSent = null;
+      precisionBeforeFixed = null;
       fields.value = initialFields();
       clashes.value = [];
 
@@ -146,12 +155,11 @@ watch(
 // announcer typed here. Choosing another announcer again gives back the
 // precision it had before, so that its date still fits it.
 const fixedPrecision = computed(() => precisionFixedBy(fields.value.announcedBy));
-let precisionBeforeFixed: string | null = null;
 
-// Fields put in place whole - discarded, or read again - that no longer hold
-// the announcer chosen here are not this choice's to undo. A read that keeps
-// it keeps what choosing another announcer gives back. Before the watch
-// below, so that it runs first.
+// A read that no longer holds the announcer chosen here is not this choice's
+// to undo; one that keeps it keeps what choosing another announcer gives
+// back. Discarding and another row forget it where they put their fields in
+// place. Before the watch below, so that it runs first.
 watch(fields, () => {
   if (fixedPrecision.value === null) precisionBeforeFixed = null;
 });
