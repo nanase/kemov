@@ -11,6 +11,7 @@
 
 import { AdminApiError, CHANGED_ELSEWHERE_TEXT, errorDetail } from './api';
 import { EDITING_TEXT, SAVE_TOAST } from './editing';
+import { rankOf } from './table-sort';
 
 /** What the buttons at the bottom of the edit panel do. */
 export type PublishAction = 'publish' | 'save' | 'withdraw';
@@ -24,6 +25,9 @@ export interface PublishMark {
   /** Doubles as the chip's CSS class. */
   tone: 'draft' | 'published';
 }
+
+/** A row's status as a table sorts it (#322): 下書き before 公開中. */
+export const statusRank = rankOf(['draft', 'published']);
 
 /**
  * The 状態 chip for one row: its status, and nothing else - every publish

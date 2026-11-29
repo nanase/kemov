@@ -545,6 +545,29 @@ table.grid thead th {
   white-space: nowrap;
 }
 
+/* A heading that sorts the list by its column (SortHeader.vue): the label stays where a plain heading's is. */
+table.grid thead th button.sort {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+table.grid thead th button.sort:hover {
+  color: var(--k-text);
+}
+
+table.grid thead th[aria-sort] {
+  color: var(--k-text);
+}
+
+table.grid thead th button.sort .mark {
+  margin-left: 4px;
+  font-size: 0.85em;
+}
+
 table.grid td {
   padding: 8px 12px;
   border-bottom: 1px solid var(--k-line);

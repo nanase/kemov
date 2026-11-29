@@ -24,11 +24,17 @@
 /** What the schema's `video.availability` column accepts. */
 export type Availability = 'public' | 'membership' | 'private' | 'unavailable';
 
+/** Every `Availability`, in the order the schema lists them. */
+export const AVAILABILITIES: readonly Availability[] = ['public', 'membership', 'private', 'unavailable'];
+
 /** What the schema's `video.live_broadcast_content` column accepts. */
 export type LiveBroadcastContent = 'none' | 'upcoming' | 'live';
 
 /** What the schema's `video.type` column accepts. NULL there is null here. */
 export type VideoType = 'video' | 'streaming' | 'shorts';
+
+/** Every `VideoType`, in the order the schema lists them. */
+export const VIDEO_TYPES: readonly VideoType[] = ['video', 'streaming', 'shorts'];
 
 /** The `liveStreamingDetails` part, as far as these rules read it. */
 export interface LiveStreamingDetails {

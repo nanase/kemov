@@ -2,17 +2,23 @@
 import { computed, onMounted, ref, watch } from 'vue';
 
 import HelpLink from '../components/HelpLink.vue';
+import SortHeader from '../components/SortHeader.vue';
 import SplitHandle from '../components/SplitHandle.vue';
 import { AdminApiError, deleteJson, getJson, putJson } from '../lib/api';
 import { useCrumbDetail } from '../lib/crumb';
 import {
+  DAY_COLUMNS,
+  DAY_SORT,
   defaultDayRange,
   jstClock,
   snapshotsQuery,
+  TICK_COLUMNS,
+  TICK_SORT,
   todayJst,
   type SnapshotDay,
   type SnapshotTick,
 } from '../lib/snapshots';
+import { useTableSort } from '../lib/table-sort';
 import { showToast } from '../lib/toast';
 
 /**
@@ -47,6 +53,14 @@ const saving = ref(false);
 const reasonDraft = ref('');
 
 const selectedTick = computed(() => ticks.value.find((t) => t.fetchedAt === selectedFetchedAt.value) ?? null);
+// Both lists are sorted on the screen (#322).
+const { sort: daySort, sorted: sortedDays, sortBy: sortDaysBy } = useTableSort(() => days.value, DAY_COLUMNS, DAY_SORT);
+const {
+  sort: tickSort,
+  sorted: sortedTicks,
+  sortBy: sortTicksBy,
+} = useTableSort(() => ticks.value, TICK_COLUMNS, TICK_SORT);
+
 const troubleDays = computed(() => days.value.filter((d) => d.excluded > 0).length);
 
 watch(selectedTick, (tick) => {
@@ -212,14 +226,14 @@ useCrumbDetail(() => (selectedTick.value ? jstClock(selectedTick.value.fetchedAt
         <table v-if="!memberLoadError" class="grid">
           <thead>
             <tr>
-              <th>扱い</th>
-              <th>日</th>
-              <th>tick</th>
+              <SortHeader column="excluded" :current="daySort" @sort="sortDaysBy">扱い</SortHeader>
+              <SortHeader column="date" :current="daySort" @sort="sortDaysBy">日</SortHeader>
+              <SortHeader column="ticks" :current="daySort" @sort="sortDaysBy">tick</SortHeader>
             </tr>
           </thead>
           <tbody>
             <tr
-              v-for="d in days"
+              v-for="d in sortedDays"
               :key="d.date"
               tabindex="0"
               @click="openDayView(d.date)"
@@ -249,15 +263,15 @@ useCrumbDetail(() => (selectedTick.value ? jstClock(selectedTick.value.fetchedAt
         <table class="grid">
           <thead>
             <tr>
-              <th>扱い</th>
-              <th>tick (JST)</th>
-              <th>登録者</th>
-              <th>再生</th>
+              <SortHeader column="excluded" :current="tickSort" @sort="sortTicksBy">扱い</SortHeader>
+              <SortHeader column="fetchedAt" :current="tickSort" @sort="sortTicksBy">tick (JST)</SortHeader>
+              <SortHeader column="subscribers" :current="tickSort" @sort="sortTicksBy">登録者</SortHeader>
+              <SortHeader column="views" :current="tickSort" @sort="sortTicksBy">再生</SortHeader>
             </tr>
           </thead>
           <tbody>
             <tr
-              v-for="t in ticks"
+              v-for="t in sortedTicks"
               :key="t.fetchedAt"
               :aria-selected="t.fetchedAt === selectedFetchedAt"
               tabindex="0"

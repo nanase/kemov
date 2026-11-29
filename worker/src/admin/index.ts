@@ -493,7 +493,14 @@ export async function handleAdminRequest(
 
     const { searchParams } = new URL(request.url);
 
-    return await listVideos(env, searchParams.get('q'), searchParams.get('channelId'), searchParams.get('limit'));
+    return await listVideos(
+      env,
+      searchParams.get('q'),
+      searchParams.get('channelId'),
+      searchParams.get('limit'),
+      searchParams.get('sort'),
+      searchParams.get('dir'),
+    );
   }
 
   if (segments.length === 3 && name === 'snapshots') {
@@ -569,6 +576,8 @@ export async function handleAdminRequest(
       searchParams.get('from'),
       searchParams.get('to'),
       searchParams.get('limit'),
+      searchParams.get('sort'),
+      searchParams.get('dir'),
     );
   }
 
