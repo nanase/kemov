@@ -416,6 +416,68 @@ describe('版の履歴', () => {
     expect(requests).toEqual([]);
   });
 
+  /** Opens 版の履歴 with fake timers running, and forgets the requests of opening it. */
+  async function openHistory(): Promise<void> {
+    answers = { 'GET /revisions': { revisions: [] }, 'GET /publications': { publications: [] } };
+    wrapper = await mountPage(HistoryPage);
+    await flushPromises();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    requests = [];
+  }
+
+  function entityHeading() {
+    return wrapper!.findAll('thead th').find((th) => th.text().replace(/[▲▼]/g, '') === 'entity')!;
+  }
+
+  async function pressEntity(): Promise<void> {
+    await entityHeading().find('button').trigger('click');
+    await flushPromises();
+  }
+
+  async function typeFrom(date: string): Promise<void> {
+    await wrapper!.get('.toolbar input[aria-label="開始日"]').setValue(date);
+  }
+
+  async function waitOut(): Promise<void> {
+    await vi.advanceTimersByTimeAsync(500);
+    await flushPromises();
+  }
+
+  const REFUSED = { status: 500, body: { error: '読み込みに失敗しました', detail: 'down' } };
+
+  // The four orders a heading and a date can come in while the date waits to be read.
+  test('sends a date still waiting with the heading pressed, in one request', async () => {
+    await openHistory();
+    await typeFrom('2026-11-01');
+    await pressEntity();
+    await waitOut();
+
+    expect(requests).toEqual(['GET /revisions?from=2026-11-01&sort=entity&dir=asc']);
+    expect(entityHeading().attributes('aria-sort')).toBe('ascending');
+  });
+
+  test('puts the order back when that one request is refused, and sends nothing more', async () => {
+    await openHistory();
+    refusals['GET /revisions?from=2026-11-01&sort=entity&dir=asc'] = REFUSED;
+    await typeFrom('2026-11-01');
+    await pressEntity();
+    await waitOut();
+
+    expect(requests).toEqual(['GET /revisions?from=2026-11-01&sort=entity&dir=asc']);
+    expect(entityHeading().attributes('aria-sort')).toBeUndefined();
+  });
+
+  test('reads a date in the order pressed before it was refused, as it was before it was pressed', async () => {
+    await openHistory();
+    refusals['GET /revisions?sort=entity&dir=asc'] = REFUSED;
+    await pressEntity();
+    await typeFrom('2026-11-01');
+    await waitOut();
+
+    expect(requests).toEqual(['GET /revisions?sort=entity&dir=asc', 'GET /revisions?from=2026-11-01']);
+    expect(entityHeading().attributes('aria-sort')).toBeUndefined();
+  });
+
   // #322's sort and these dates together: a date read keeps the order pressed.
   test('keeps the order a heading was pressed for when a date narrows the list', async () => {
     answers = { 'GET /revisions': { revisions: [] }, 'GET /publications': { publications: [] } };
