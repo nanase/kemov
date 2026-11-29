@@ -131,7 +131,7 @@ watch([entityFilter, actionFilter], loadRevisions);
 // A date is read a moment after it last changed (#319): typing a year into a
 // date field makes a whole date of each digit - 0002, 0020, 0202, 2026 - and
 // each would otherwise be asked for.
-const DATE_FILTER_DELAY_MS = 400;
+const DATE_FILTER_DELAY_MS = 300;
 let dateFilterTimer: ReturnType<typeof setTimeout> | undefined;
 
 watch([fromFilter, toFilter], () => {

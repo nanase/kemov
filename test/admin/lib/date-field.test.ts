@@ -1,9 +1,16 @@
-import { dateForPrecision, inputTypeFor } from '@/admin/lib/date-field';
+import { dateForPrecision, inputTypeFor, latestDateFor } from '@/admin/lib/date-field';
 
 describe('inputTypeFor', () => {
   test('picks a day with a date input, and a month with a month input', () => {
     expect(inputTypeFor('day')).toBe('date');
     expect(inputTypeFor('month')).toBe('month');
+  });
+});
+
+describe('latestDateFor', () => {
+  test('ends at the last day, or month, of 9999', () => {
+    expect(latestDateFor('day')).toBe('9999-12-31');
+    expect(latestDateFor('month')).toBe('9999-12');
   });
 });
 

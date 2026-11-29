@@ -16,6 +16,10 @@ import { mountPage } from './mount-page';
  * The date fields of the admin site (#319): each is the browser's date input,
  * or its month input where only the month is known, opens its picker when
  * pressed, and keeps the value in the shape the worker takes.
+ *
+ * One file for the one field across four screens, rather than a test in each
+ * screen's own: two of them have no mount test of their own, and what is
+ * tested is the field, the same on each.
  */
 
 const showPicker = vi.fn();

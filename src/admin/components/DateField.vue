@@ -17,7 +17,9 @@ import { inputTypeFor, latestDateFor, type DatePrecision } from '../lib/date-fie
  * lets the precision be chosen changes the value as it is chosen
  * (`dateForPrecision`).
  *
- * Attributes (id, aria-*, class) go to the input itself.
+ * Attributes (id, aria-*, class) go to the input itself. A model rather
+ * than a prop and an event, so each screen binds it with the `v-model` its
+ * text field had.
  */
 const model = defineModel<string>({ required: true });
 const { precision = 'day' } = defineProps<{
