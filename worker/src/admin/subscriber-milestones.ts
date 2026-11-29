@@ -209,8 +209,11 @@ export async function listMilestones(env: Env, channelId: string | null, status:
 
 /** The 404 for a milestone that is not there - gone, or never was. */
 export function noMilestoneResponse(milestoneId: number | string): Response {
-  return refuse(404, refusal('この節目が見つかりません', `no subscriber milestone ${milestoneId}`));
+  return refuse(404, refusal(NO_MILESTONE_TEXT, `no subscriber milestone ${milestoneId}`));
 }
+
+/** What the screen says about a milestone that is not there. */
+export const NO_MILESTONE_TEXT = 'この節目が見つかりません';
 
 /** GET /admin/api/subscribers/milestones/:milestoneId. 404 when there is no such milestone. */
 export async function getMilestone(env: Env, milestoneId: number): Promise<Response> {
@@ -341,10 +344,15 @@ async function eventLinkProblem(env: Env, eventId: number | null): Promise<Refus
     .bind(eventId)
     .first<{ kind: string }>();
 
-  if (event === null)
+  return linkedKindProblem(eventId, event?.kind ?? null);
+}
+
+/** `eventLinkProblem` for event `eventId`, read as of `kind` - null when there is no such event. */
+function linkedKindProblem(eventId: number, kind: string | null): Refusal | null {
+  if (kind === null)
     return refusal('関連する出来事が見つかりません。選び直してください', `no footprints event ${eventId}`);
 
-  if (event.kind !== 'milestone') {
+  if (kind !== 'milestone') {
     return refusal(
       '関連する出来事はあしあとの「節目」の出来事から選んでください',
       `footprints event ${eventId} is not a milestone`,
@@ -389,6 +397,55 @@ export async function validatedFields(
   if (linkProblem !== null) return { error: refuse(400, linkProblem) };
 
   return fields;
+}
+
+/**
+ * `validatedFields` for the saved fields of each of `saved` - what まとめて公開
+ * checks before publishing them (#321), as each row's own 「公開」 checks
+ * what it sends. Two queries for all of them, rather than two for each.
+ */
+export async function validatedSavedFields(
+  env: Env,
+  saved: readonly SubscriberMilestone[],
+): Promise<Map<number, MilestoneFields | { error: Refusal }>> {
+  const read = saved.map((row): [number, MilestoneFields | { error: Refusal }] => {
+    const fields = readMilestoneFields(present(row));
+
+    if ('error' in fields) return [row.milestone.milestone_id, fields];
+
+    const problem = milestoneFieldsProblem(fields);
+
+    return [row.milestone.milestone_id, problem === null ? fields : { error: problem }];
+  });
+  const fieldsRead = read.flatMap(([, fields]) => ('error' in fields ? [] : [fields]));
+  const eventIds = [...new Set(fieldsRead.flatMap((fields) => (fields.eventId === null ? [] : [fields.eventId])))];
+  // Each list bound as one JSON parameter, as source-whitelist.ts's
+  // `ownVideoIdsOf` binds its ids: no `queryInChunks` needed for any length.
+  const [channels, events] = await Promise.all([
+    env.DB.prepare('SELECT channel_id FROM channel WHERE channel_id IN (SELECT value FROM json_each(?1))')
+      .bind(JSON.stringify([...new Set(fieldsRead.map((fields) => fields.channelId))]))
+      .all<{ channel_id: string }>(),
+    env.DB.prepare('SELECT event_id, kind FROM footprints_event WHERE event_id IN (SELECT value FROM json_each(?1))')
+      .bind(JSON.stringify(eventIds))
+      .all<{ event_id: number; kind: string }>(),
+  ]);
+  const channelIds = new Set(channels.results.map((row) => row.channel_id));
+  const kinds = new Map(events.results.map((row) => [row.event_id, row.kind]));
+
+  return new Map(
+    read.map(([milestoneId, fields]): [number, MilestoneFields | { error: Refusal }] => {
+      if ('error' in fields) return [milestoneId, fields];
+
+      if (!channelIds.has(fields.channelId)) {
+        return [milestoneId, { error: refusal(MEMBER_NOT_FOUND_TEXT, `unknown channelId: ${fields.channelId}`) }];
+      }
+
+      const linkProblem =
+        fields.eventId === null ? null : linkedKindProblem(fields.eventId, kinds.get(fields.eventId) ?? null);
+
+      return [milestoneId, linkProblem === null ? fields : { error: linkProblem }];
+    }),
+  );
 }
 
 /**

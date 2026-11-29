@@ -309,8 +309,11 @@ export async function listEvents(env: Env, status: string | null, q: string | nu
 
 /** The 404 for an event that is not there - gone, or never was. */
 export function noEventResponse(eventId: number | string): Response {
-  return refuse(404, refusal('この出来事が見つかりません', `no footprints event ${eventId}`));
+  return refuse(404, refusal(NO_EVENT_TEXT, `no footprints event ${eventId}`));
 }
+
+/** What the screen says about an event that is not there. */
+export const NO_EVENT_TEXT = 'この出来事が見つかりません';
 
 /** GET /admin/api/footprints/events/:eventId. 404 when there is no such event. */
 export async function getEvent(env: Env, eventId: number): Promise<Response> {
@@ -543,6 +546,53 @@ export async function validatedFields(
   }
 
   return fields;
+}
+
+/**
+ * `validatedFields` for the saved fields of each of `saved` - what まとめて公開
+ * checks before publishing them (#321), as each event's own 「公開」 checks
+ * what it sends. The members of all of them are looked up at once. The
+ * refusal is the sentence `validatedFields` would answer.
+ */
+export async function validatedSavedFields(
+  env: Env,
+  saved: readonly FootprintsEvent[],
+): Promise<Map<number, EventFields | { error: Refusal }>> {
+  const read = saved.map((row): [number, EventFields | { error: Refusal }] => {
+    const fields = readEventFields(present(row));
+
+    if ('error' in fields) return [row.event.event_id, fields];
+
+    const problem = eventFieldsProblem(fields);
+
+    return [row.event.event_id, problem === null ? fields : { error: problem }];
+  });
+  const unknown = new Set(
+    await unknownChannelIds(
+      env,
+      read.flatMap(([, fields]) => ('error' in fields ? [] : fields.channelIds)),
+    ),
+  );
+
+  return new Map(
+    read.map(([eventId, fields]): [number, EventFields | { error: Refusal }] => {
+      if ('error' in fields) return [eventId, fields];
+
+      const missing = fields.channelIds.filter((channelId) => unknown.has(channelId));
+
+      if (missing.length === 0) return [eventId, fields];
+
+      return [
+        eventId,
+        {
+          error: refusal(
+            '関連メンバーに一覧にないメンバーが含まれています',
+            `unknown channelIds: ${[...new Set(missing)].join(', ')}`,
+          ),
+        },
+      ];
+    }),
+  );
 }
 
 /**

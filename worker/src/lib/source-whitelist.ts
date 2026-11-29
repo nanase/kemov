@@ -90,3 +90,22 @@ export async function ownVideoIdsOf(env: Env, urls: readonly string[], channelId
 
   return new Set(results.map((row) => row.video_id));
 }
+
+/**
+ * The channel of every video among `urls` that `video` holds, keyed by video
+ * id: `ownVideoIdsOf` for the sources of several milestones at once, each of
+ * its own channel (#321). One query for all of them.
+ */
+export async function videoChannelsOf(env: Env, urls: readonly string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(urls.map(youtubeVideoIdOf).filter((id): id is string => id !== null))];
+
+  if (ids.length === 0) return new Map();
+
+  const { results } = await env.DB.prepare(
+    'SELECT video_id, channel_id FROM video WHERE video_id IN (SELECT value FROM json_each(?1))',
+  )
+    .bind(JSON.stringify(ids))
+    .all<{ video_id: string; channel_id: string }>();
+
+  return new Map(results.map((row) => [row.video_id, row.channel_id]));
+}

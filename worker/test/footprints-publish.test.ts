@@ -4,12 +4,15 @@ import { createEvent, deleteEvent, getEvent, updateEvent } from '../src/admin/fo
 import {
   pendingFootprints,
   publishEvent,
+  publishEventsInBulk,
   publishFootprintsNow,
   saveEvent,
   withdrawEvent,
 } from '../src/admin/footprints-publish';
 import { addSourceWhitelist, deleteSourceWhitelist } from '../src/admin/source-whitelist';
 import type { Env } from '../src/lib/env';
+import type { BulkPublishAnswer } from '../../src/admin/lib/bulk-publish-answer';
+import { CHANGED_ELSEWHERE_TEXT } from '../../src/admin/lib/changed-elsewhere';
 import { clearEverything } from './reset-db';
 
 async function clearPublicData(): Promise<void> {
@@ -1311,5 +1314,121 @@ describe('two screens that read the same draft event (#307)', () => {
     const eventId = await createValidEvent();
 
     expect((await withdrawEvent(env, eventId, validBody({ version: -1 }), NOW)).status).toEqual(400);
+  });
+});
+
+describe('publishEventsInBulk (#321)', () => {
+  /** `env` whose R2 counts the writes of each key. */
+  function countingPuts(): { env: Env; puts: (key: string) => number } {
+    const puts = new Map<string, number>();
+
+    return {
+      env: {
+        ...env,
+        PUBLIC_DATA: new Proxy(env.PUBLIC_DATA, {
+          get(target, property) {
+            if (property === 'put') {
+              return (key: string, value: string, options?: R2PutOptions) => {
+                puts.set(key, (puts.get(key) ?? 0) + 1);
+
+                return target.put(key, value, options);
+              };
+            }
+
+            const value = Reflect.get(target, property) as unknown;
+
+            return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+          },
+        }),
+      },
+      puts: (key) => puts.get(key) ?? 0,
+    };
+  }
+
+  async function bulk(ids: unknown, base: Env = env): Promise<{ status: number; answer: BulkPublishAnswer<number> }> {
+    const response = await publishEventsInBulk(base, { ids }, NOW);
+
+    return { status: response.status, answer: (await response.json()) as BulkPublishAnswer<number> };
+  }
+
+  test('publishes every draft with one write of the timeline and one publication', async () => {
+    const ids = [
+      await createValidEvent({ title: '一' }),
+      await createValidEvent({ title: '二' }),
+      await createValidEvent({ title: '三' }),
+    ];
+    const counting = countingPuts();
+
+    const { status, answer } = await bulk(ids, counting.env);
+
+    expect(status).toEqual(200);
+    expect(answer.rows).toEqual(ids.map((key) => ({ key, result: 'published' })));
+    expect(counting.puts(OBJECT_KEY)).toEqual(1);
+    expect(await publicationRows()).toHaveLength(1);
+    expect((await readPublished())!.events.map((event) => event.title).sort()).toEqual(['一', '三', '二']);
+    expect((await revisionRows()).map((row) => Number(row.entity_key))).toEqual(ids);
+  });
+
+  test('skips a draft publishing refuses, writing nothing for it, and goes on', async () => {
+    const first = await createValidEvent({ title: '一' });
+    const untitled = await createValidEvent({ title: '' });
+    const last = await createValidEvent({ title: '三' });
+    const versionBefore = await versionOf(untitled);
+
+    const { answer } = await bulk([first, untitled, last]);
+
+    expect(answer.rows).toEqual([
+      { key: first, result: 'published' },
+      { key: untitled, result: 'refused', error: NO_TITLE },
+      { key: last, result: 'published' },
+    ]);
+    expect(await versionOf(untitled)).toEqual(versionBefore);
+    expect(await readRow(untitled)).toMatchObject({ status: 'draft' });
+  });
+
+  test('counts an event already published, and stops at one that is gone', async () => {
+    const published = await createPublishedEvent({ title: '一' });
+    const gone = await createValidEvent({ title: '二' });
+    const after = await createValidEvent({ title: '三' });
+
+    await deleteEvent(env, gone);
+
+    const { answer } = await bulk([published, gone, after]);
+
+    expect(answer.rows).toEqual([
+      { key: published, result: 'already_published' },
+      { key: gone, result: 'stopped', error: 'この出来事が見つかりません' },
+    ]);
+    expect(await readRow(after)).toMatchObject({ status: 'draft' });
+  });
+
+  test('fails an event another screen saved between the read and the batch, and publishes the rest', async () => {
+    const first = await createValidEvent({ title: '一' });
+    const savedElsewhere = await createValidEvent({ title: '二' });
+    const raced = beforeNextBatch(env, () =>
+      env.DB.prepare('UPDATE footprints_event SET edit_version = edit_version + 1 WHERE event_id = ?1')
+        .bind(savedElsewhere)
+        .run(),
+    );
+
+    const { answer } = await bulk([first, savedElsewhere], raced);
+
+    expect(answer.rows).toEqual([
+      { key: first, result: 'published' },
+      { key: savedElsewhere, result: 'failed', error: CHANGED_ELSEWHERE_TEXT.save },
+    ]);
+    expect((await readPublished())!.events.map((event) => event.event_id)).toEqual([first]);
+    expect(await isBehindNow()).toBe(false);
+  });
+
+  test('stops at the first event it would publish when the timeline cannot be written', async () => {
+    const first = await createValidEvent({ title: '一' });
+    const second = await createValidEvent({ title: '二' });
+
+    const { answer } = await bulk([first, second], R2_DOWN);
+
+    expect(answer.rows).toEqual([{ key: first, result: 'stopped', error: '本番の年表への反映に失敗しました' }]);
+    expect(await readRow(first)).toMatchObject({ status: 'draft' });
+    expect(await revisionRows()).toEqual([]);
   });
 });

@@ -1,13 +1,20 @@
 import { env } from 'cloudflare:test';
 
 import { createEvent } from '../src/admin/footprints';
-import { publishEvent, publishFootprintsNow, saveEvent, withdrawEvent } from '../src/admin/footprints-publish';
+import {
+  publishEvent,
+  publishEventsInBulk,
+  publishFootprintsNow,
+  saveEvent,
+  withdrawEvent,
+} from '../src/admin/footprints-publish';
 import { addSourceWhitelist } from '../src/admin/source-whitelist';
 import { createMilestone, deleteMilestone, getMilestone } from '../src/admin/subscriber-milestones';
 import {
   checkSources,
   pendingSubscriberMilestones,
   publishMilestone,
+  publishMilestonesInBulk,
   publishSubscriberMilestonesNow,
   saveMilestone,
   SOURCES_PROBLEM,
@@ -15,6 +22,8 @@ import {
   withdrawMilestone,
 } from '../src/admin/subscriber-milestones-publish';
 import type { Env } from '../src/lib/env';
+import type { BulkPublishAnswer } from '../../src/admin/lib/bulk-publish-answer';
+import { CHANGED_ELSEWHERE_TEXT } from '../../src/admin/lib/changed-elsewhere';
 import { clearEverything } from './reset-db';
 
 const NOW = new Date('2026-09-25T00:00:00Z');
@@ -1324,5 +1333,257 @@ describe('two screens that read the same draft milestone (#307)', () => {
     expect(((await response.json()) as { detail: string }).detail).not.toContain('no longer a draft');
     expect(await readRow(milestoneId)).toMatchObject({ status: 'draft', subscriberCount: 21000 });
     expect(await sourceCount(milestoneId)).toEqual(1);
+  });
+});
+
+describe('publishMilestonesInBulk (#321)', () => {
+  /** `env` whose R2 counts the writes to the public JSON. */
+  function countingPuts(): { env: Env; puts: () => number } {
+    let puts = 0;
+
+    return {
+      env: {
+        ...env,
+        PUBLIC_DATA: new Proxy(env.PUBLIC_DATA, {
+          get(target, property) {
+            if (property === 'put') {
+              return (key: string, value: string, options?: R2PutOptions) => {
+                puts += 1;
+
+                return target.put(key, value, options);
+              };
+            }
+
+            const value = Reflect.get(target, property) as unknown;
+
+            return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+          },
+        }),
+      },
+      puts: () => puts,
+    };
+  }
+
+  async function bulk(ids: unknown, base: Env = env): Promise<{ status: number; answer: BulkPublishAnswer<number> }> {
+    const response = await publishMilestonesInBulk(base, { ids }, NOW);
+
+    return { status: response.status, answer: (await response.json()) as BulkPublishAnswer<number> };
+  }
+
+  test('publishes every draft with one write of the JSON and one publication', async () => {
+    const ids = [
+      await create({ subscriberCount: 10000 }),
+      await create({ subscriberCount: 20000 }),
+      await create({ subscriberCount: 30000 }),
+    ];
+    const counting = countingPuts();
+    const publicationsBefore = await publicationCount();
+
+    const { status, answer } = await bulk(ids, counting.env);
+
+    expect(status).toEqual(200);
+    expect(answer.rows).toEqual(ids.map((key) => ({ key, result: 'published' })));
+    expect(counting.puts()).toEqual(1);
+    expect(await publicationCount()).toEqual(publicationsBefore + 1);
+    expect((await storedMilestones()).map((m) => m.milestone_id)).toEqual(ids);
+    expect((await revisionRows()).map((row) => [Number(row.entity_key), row.action])).toEqual(
+      ids.map((id) => [id, 'publish']),
+    );
+
+    for (const id of ids) expect(await readRow(id)).toMatchObject({ status: 'published' });
+  });
+
+  test('skips a draft whose sources are not enough, writing nothing for it, and goes on', async () => {
+    const first = await create();
+    const short = await create({ sources: [{ url: 'https://example.com/a', title: null }] });
+    const last = await create({ subscriberCount: 30000 });
+    const versionBefore = await versionOf(short);
+
+    const { answer } = await bulk([first, short, last]);
+
+    expect(answer.rows).toEqual([
+      { key: first, result: 'published' },
+      { key: short, result: 'refused', error: SOURCES_PROBLEM },
+      { key: last, result: 'published' },
+    ]);
+    expect(await readRow(short)).toMatchObject({ status: 'draft' });
+    expect(await versionOf(short)).toEqual(versionBefore);
+    expect((await storedMilestones()).map((m) => m.milestone_id)).toEqual([first, last]);
+  });
+
+  test('counts a row already published, and sends nothing for it', async () => {
+    const published = await createPublished();
+    const draft = await create({ subscriberCount: 30000 });
+
+    const { answer } = await bulk([published, draft]);
+
+    expect(answer.rows).toEqual([
+      { key: published, result: 'already_published' },
+      { key: draft, result: 'published' },
+    ]);
+    expect((await revisionRows()).filter((row) => Number(row.entity_key) === published)).toHaveLength(1);
+  });
+
+  test('stops at a row that is gone: the rows before it are published, the rows after it are not answered', async () => {
+    const first = await create();
+    const gone = await create({ subscriberCount: 30000 });
+    const after = await create({ subscriberCount: 40000 });
+
+    await deleteMilestone(env, gone, {});
+
+    const { answer } = await bulk([first, gone, after]);
+
+    expect(answer.rows).toEqual([
+      { key: first, result: 'published' },
+      { key: gone, result: 'stopped', error: 'この節目が見つかりません' },
+    ]);
+    expect(await readRow(after)).toMatchObject({ status: 'draft' });
+    expect((await storedMilestones()).map((m) => m.milestone_id)).toEqual([first]);
+  });
+
+  test('stops at a row linked to an event that is no longer a milestone', async () => {
+    const eventId = await liveEvent('記念配信');
+    const linked = await create({ eventId });
+    const after = await create({ subscriberCount: 30000 });
+
+    await saveEvent(env, eventId, eventFields('記念配信', { kind: 'other' }), NOW);
+
+    const { answer } = await bulk([linked, after]);
+
+    expect(answer.rows).toEqual([
+      {
+        key: linked,
+        result: 'stopped',
+        error: '関連する出来事はあしあとの「節目」の出来事から選んでください',
+      },
+    ]);
+    expect(await readRow(after)).toMatchObject({ status: 'draft' });
+  });
+
+  test('fails a row another screen saved between the read and the batch, and publishes the rest', async () => {
+    const first = await create();
+    const savedElsewhere = await create({ subscriberCount: 30000 });
+    const last = await create({ subscriberCount: 40000 });
+    const raced = beforeNextBatch(env, () =>
+      env.DB.prepare('UPDATE subscriber_milestone SET edit_version = edit_version + 1 WHERE milestone_id = ?1')
+        .bind(savedElsewhere)
+        .run(),
+    );
+
+    const { answer } = await bulk([first, savedElsewhere, last], raced);
+
+    expect(answer.rows).toEqual([
+      { key: first, result: 'published' },
+      { key: savedElsewhere, result: 'failed', error: CHANGED_ELSEWHERE_TEXT.save },
+      { key: last, result: 'published' },
+    ]);
+    expect(await readRow(savedElsewhere)).toMatchObject({ status: 'draft' });
+    expect((await storedMilestones()).map((m) => m.milestone_id)).toEqual([first, last]);
+    expect((await pending()).behind).toBe(false);
+  });
+
+  test('fails a row deleted between the read and the batch with the words for a row that is gone', async () => {
+    const first = await create();
+    const deleted = await create({ subscriberCount: 30000 });
+    const raced = beforeNextBatch(env, () => deleteMilestone(env, deleted, {}));
+
+    const { answer } = await bulk([first, deleted], raced);
+
+    expect(answer.rows).toEqual([
+      { key: first, result: 'published' },
+      { key: deleted, result: 'failed', error: 'この節目が見つかりません' },
+    ]);
+    expect((await storedMilestones()).map((m) => m.milestone_id)).toEqual([first]);
+  });
+
+  test('stops at the first row it would publish when the JSON cannot be written, and records nothing', async () => {
+    const published = await createPublished();
+    const first = await create({ subscriberCount: 30000 });
+    const second = await create({ subscriberCount: 40000 });
+    const revisionsBefore = (await revisionRows()).length;
+
+    const { answer } = await bulk([published, first, second], R2_DOWN);
+
+    expect(answer.rows).toEqual([
+      { key: published, result: 'already_published' },
+      { key: first, result: 'stopped', error: '本番の登録者数の節目への反映に失敗しました' },
+    ]);
+    expect(await readRow(first)).toMatchObject({ status: 'draft' });
+    expect(await readRow(second)).toMatchObject({ status: 'draft' });
+    expect(await revisionRows()).toHaveLength(revisionsBefore);
+  });
+
+  test('publishes the rows but fails them, and says the JSON is behind, when it cannot be brought up to date', async () => {
+    const first = await create();
+    const second = await create({ subscriberCount: 30000 });
+
+    const { answer } = await bulk([first, second], UNSETTLED);
+
+    expect(answer).toEqual({
+      rows: [
+        { key: first, result: 'failed', error: '本番の登録者数の節目への反映に失敗しました' },
+        { key: second, result: 'failed', error: '本番の登録者数の節目への反映に失敗しました' },
+      ],
+      behind: true,
+    });
+    expect(await readRow(first)).toMatchObject({ status: 'published' });
+    expect((await pending()).behind).toBe(true);
+  });
+
+  test('answers without writing anything when no row is let through', async () => {
+    const short = await create({ sources: [] });
+    const counting = countingPuts();
+
+    const { answer } = await bulk([short], counting.env);
+
+    expect(answer.rows).toEqual([{ key: short, result: 'refused', error: SOURCES_PROBLEM }]);
+    expect(counting.puts()).toEqual(0);
+  });
+
+  test.each([
+    ['not an array', 1],
+    ['empty', []],
+    ['an id that is not one', [1, 'x']],
+    ['an id twice', [1, 1]],
+    ['more than 100', Array.from({ length: 101 }, (_, index) => index + 1)],
+  ])('refuses ids that are %s', async (_, ids) => {
+    expect((await bulk(ids)).status).toEqual(400);
+  });
+});
+
+describe('a まとめて公開 of events whose batch fails (#321)', () => {
+  // The timeline is built again from what was recorded, which takes in a
+  // revision another request recorded without writing either JSON: the
+  // milestones JSON follows it, as it does after a publish that went through.
+  test('builds the milestones JSON again from the timeline it left', async () => {
+    const eventId = await liveEvent('記念配信');
+
+    await createPublished({ eventId });
+    await env.DB.prepare(
+      `INSERT INTO revision (entity, entity_key, action, body, created_via)
+       SELECT 'footprints_event', entity_key, 'publish', json_set(body, '$.title', '改題'), 'admin'
+         FROM revision WHERE entity = 'footprints_event' AND entity_key = ?1
+        ORDER BY revision_id DESC LIMIT 1`,
+    )
+      .bind(String(eventId))
+      .run();
+
+    const created = await createEvent(env, eventFields('別の出来事'));
+    const draftId = ((await created.json()) as { event: { eventId: number } }).event.eventId;
+    const failingBatch: Env = {
+      ...env,
+      DB: new Proxy(env.DB, {
+        get(target, property) {
+          if (property === 'batch') return () => Promise.reject(new Error('D1 is down'));
+
+          const value = Reflect.get(target, property) as unknown;
+
+          return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+        },
+      }),
+    };
+
+    await expect(publishEventsInBulk(failingBatch, { ids: [draftId] }, NOW)).rejects.toThrow('D1 is down');
+    expect((await storedMilestones())[0]!.event).toMatchObject({ event_id: eventId, title: '改題' });
   });
 });

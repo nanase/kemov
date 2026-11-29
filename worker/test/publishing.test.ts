@@ -4,7 +4,9 @@ import {
   liveBodies,
   liveBodiesOf,
   loggedRevisions,
+  loggedRevisionsOf,
   publishChange,
+  publishChanges,
   isBehind,
   REBUILD_LIMIT,
   republish,
@@ -33,10 +35,10 @@ const TARGET: PublishTarget = {
   objectKey: OBJECT_KEY,
   table: 'footprints_event',
   keyColumn: 'event_id',
-  buildJson: (_env, now, latest, change) =>
+  buildJson: (_env, now, latest, changes) =>
     JSON.stringify({
       at: now.toISOString(),
-      events: liveBodies(latest, change)
+      events: liveBodies(latest, changes)
         .map((body) => body.event_id as number)
         .sort((a, b) => a - b),
     }),
@@ -703,22 +705,22 @@ describe('liveBodies', () => {
   ];
 
   test('puts a publish body in place of what its key had', () => {
-    expect(liveBodies(latest, { key: '1', action: 'publish', body: { id: 1, v: 'new' } })).toEqual([
+    expect(liveBodies(latest, [{ key: '1', action: 'publish', body: { id: 1, v: 'new' } }])).toEqual([
       { id: 3 },
       { id: 1, v: 'new' },
     ]);
   });
 
   test('leaves a withdrawn key out, and keeps every other live one', () => {
-    expect(liveBodies(latest, { key: '3', action: 'withdraw', body: null })).toEqual([{ id: 1, v: 'old' }]);
+    expect(liveBodies(latest, [{ key: '3', action: 'withdraw', body: null }])).toEqual([{ id: 1, v: 'old' }]);
   });
 
   test('adds a key that had no revision yet', () => {
-    expect(liveBodies(latest, { key: '4', action: 'publish', body: { id: 4 } })).toHaveLength(3);
+    expect(liveBodies(latest, [{ key: '4', action: 'publish', body: { id: 4 } }])).toHaveLength(3);
   });
 
   test('is every live body as recorded when there is no change', () => {
-    expect(liveBodies(latest, null)).toEqual([{ id: 1, v: 'old' }, { id: 3 }]);
+    expect(liveBodies(latest, [])).toEqual([{ id: 1, v: 'old' }, { id: 3 }]);
   });
 });
 
@@ -789,8 +791,8 @@ describe('loggedRevisions', () => {
 const MIXED: PublishTarget = {
   ...TARGET,
   alsoBuiltFrom: ['subscriber_milestone'],
-  buildJson: (_env, now, latest, change) => {
-    const logged = change === null ? [] : loggedRevisions(MIXED, change);
+  buildJson: (_env, now, latest, changes) => {
+    const logged = loggedRevisionsOf(MIXED, changes);
     const ids = (entity: 'footprints_event' | 'subscriber_milestone', key: string) =>
       liveBodiesOf(latest, entity, logged)
         .map((body) => body[key] as number)
@@ -961,5 +963,161 @@ describe('buildJson', () => {
       revisionId: expect.any(Number),
       error: expect.stringContaining('cannot build again'),
     });
+  });
+});
+
+describe('publishChanges (#321)', () => {
+  /** `env` whose R2 counts the writes to the public JSON. */
+  function countingPuts(): { env: Env; puts: () => number } {
+    let puts = 0;
+
+    return {
+      env: withBucket({
+        put: (key, value, options) => {
+          puts += 1;
+
+          return env.PUBLIC_DATA.put(key, value, options);
+        },
+      }),
+      puts: () => puts,
+    };
+  }
+
+  test('writes the JSON once for every change, and logs a revision and one publication for them all', async () => {
+    const first = await insertEvent('一');
+    const second = await insertEvent('二');
+    const counting = countingPuts();
+
+    const outcome = await publishChanges(
+      counting.env,
+      TARGET,
+      [
+        { change: publishOf(first), rowStatements: [renameStatement(first, '一の後')] },
+        { change: publishOf(second), rowStatements: [renameStatement(second, '二の後')] },
+      ],
+      NOW,
+    );
+
+    expect(outcome.written).toBe(true);
+    expect(counting.puts()).toEqual(1);
+    expect(await publishedEvents()).toEqual([first, second]);
+    expect((await revisions()).map((r) => Number(r.entity_key))).toEqual([first, second]);
+    expect(await publications()).toHaveLength(1);
+    expect([await titleOf(first), await titleOf(second)]).toEqual(['一の後', '二の後']);
+    expect(await isBehind(env, 'footprints')).toBe(false);
+  });
+
+  // Each change is held to its own condition: one that no longer meets it
+  // is left out, and the JSON written with it is built again without it.
+  test('logs nothing for a change whose row no longer meets its condition, and builds the JSON again without it', async () => {
+    const first = await insertEvent('一');
+    const second = await insertEvent('二');
+
+    const outcome = await publishChanges(
+      env,
+      TARGET,
+      [
+        { change: { ...publishOf(first), whileRow: "title = 'ちがう'" }, rowStatements: [] },
+        { change: publishOf(second), rowStatements: [] },
+      ],
+      NOW,
+    );
+
+    expect(outcome).toMatchObject({
+      written: true,
+      logged: [{ revisionId: null }, { revisionId: expect.any(Number) }],
+    });
+    expect(await publishedEvents()).toEqual([second]);
+    expect((await revisions()).map((r) => Number(r.entity_key))).toEqual([second]);
+    expect(await isBehind(env, 'footprints')).toBe(false);
+  });
+
+  // Two streams performing one tune: both bring its revision, with the same
+  // body. The first takes `whileLatest` on, so the second is not logged, and
+  // the JSON is trusted all the same.
+  test('logs a revision two changes bring along once, and trusts the JSON with it', async () => {
+    const first = await insertEvent('一');
+    const second = await insertEvent('二');
+    const shared = {
+      entity: 'subscriber_milestone' as const,
+      key: '9',
+      action: 'publish' as const,
+      body: { milestone_id: 9 },
+      whileLatest: 0,
+    };
+    const counting = countingPuts();
+
+    const outcome = await publishChanges(
+      { ...counting.env },
+      MIXED,
+      [
+        { change: { ...publishOf(first), alongside: [shared] }, rowStatements: [] },
+        { change: { ...publishOf(second), alongside: [shared] }, rowStatements: [] },
+      ],
+      NOW,
+    );
+
+    expect(outcome).toMatchObject({ written: true, logged: [{ loggedAlongside: [shared] }, { loggedAlongside: [] }] });
+    expect((await revisions()).filter((r) => r.entity_key === '9')).toHaveLength(1);
+    expect(counting.puts()).toEqual(1);
+    expect(await publishedJson()).toEqual({ events: [first, second], milestones: [9] });
+  });
+
+  // The JSON was written with every change before the batch failed: it is
+  // built again from what was recorded, so no change of the batch stays in it.
+  test('builds the JSON again without any of the changes when the batch fails, and still throws', async () => {
+    const live = await insertEvent('一');
+    const first = await insertEvent('二');
+    const second = await insertEvent('三');
+    const failingBatch = withBatch((() => Promise.reject(new Error('D1 is down'))) as D1Database['batch']);
+
+    await publishChange(env, TARGET, publishOf(live), [], NOW);
+
+    await expect(
+      publishChanges(
+        failingBatch,
+        TARGET,
+        [
+          { change: publishOf(first), rowStatements: [renameStatement(first, '後')] },
+          { change: publishOf(second), rowStatements: [] },
+        ],
+        NOW,
+      ),
+    ).rejects.toThrow('D1 is down');
+    expect(await publishedEvents()).toEqual([live]);
+    expect((await revisions()).map((r) => Number(r.entity_key))).toEqual([live]);
+    expect(await titleOf(first)).toEqual('二');
+    expect(await isBehind(env, TARGET.target)).toBe(false);
+  });
+
+  test('records nothing when the JSON cannot be written', async () => {
+    const first = await insertEvent('一');
+
+    expect(
+      await publishChanges(
+        R2_DOWN,
+        TARGET,
+        [{ change: publishOf(first), rowStatements: [renameStatement(first, '後')] }],
+        NOW,
+      ),
+    ).toMatchObject({ written: false, recorded: false });
+    expect(await revisions()).toEqual([]);
+    expect(await titleOf(first)).toEqual('一');
+  });
+});
+
+describe('liveBodies with several changes', () => {
+  test('applies the last change of a key', () => {
+    const latest: LatestRevisionRow[] = [
+      { entity: 'footprints_event', entity_key: '1', revision_id: 1, action: 'publish', body: '{"id":1,"v":"old"}' },
+    ];
+
+    expect(
+      liveBodies(latest, [
+        { key: '1', action: 'publish', body: { id: 1, v: 'first' } },
+        { key: '1', action: 'publish', body: { id: 1, v: 'last' } },
+        { key: '2', action: 'publish', body: { id: 2 } },
+      ]),
+    ).toEqual([{ id: 1, v: 'last' }, { id: 2 }]);
   });
 });

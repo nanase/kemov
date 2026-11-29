@@ -1,17 +1,16 @@
 import { AdminApiError } from '@/admin/lib/api';
 import type { SubscriberMilestone } from '@/admin/lib/subscriber-milestones';
 import {
-  ABANDONED,
   allTicked,
-  ALREADY_PUBLISHED,
   outcomeSummary,
-  publishInTurn,
+  publishAll,
   tickableKeys,
   tickedRows,
   ticksAfterReload,
   toggleAll,
   toggleTick,
 } from '@/admin/lib/bulk-publish';
+import { BULK_PUBLISH_LIMIT, type BulkPublishAnswer, type BulkRowAnswer } from '@/admin/lib/bulk-publish-answer';
 
 function milestone(milestoneId: number, status: string): SubscriberMilestone {
   return {
@@ -32,11 +31,6 @@ function milestone(milestoneId: number, status: string): SubscriberMilestone {
 }
 
 const SOURCES_PROBLEM = '出典が足りません。ホワイトリストの出典か、別のサイトの出典を足してください。';
-const REFUSED = new AdminApiError(400, {
-  errors: [SOURCES_PROBLEM],
-  problems: [{ field: 'sources', message: SOURCES_PROBLEM }],
-  saved: true,
-});
 
 const keyOf = (m: SubscriberMilestone): number => m.milestoneId;
 
@@ -94,158 +88,240 @@ describe('tickedRows', () => {
   });
 });
 
-describe('publishInTurn', () => {
-  test('publishes every row and reports each step', async () => {
-    const calls: number[] = [];
-    const progress: number[] = [];
+describe('publishAll (#321)', () => {
+  /** A `send` that answers each key with `result` (or `published`), and records what it was sent. */
+  function answering(
+    results: Record<number, BulkRowAnswer<number>['result']> = {},
+    errors: Record<number, string> = {},
+  ) {
+    const sent: number[][] = [];
+    const send = async (keys: number[]): Promise<BulkPublishAnswer<number>> => {
+      sent.push(keys);
 
-    const outcome = await publishInTurn(
-      [milestone(3, 'draft'), milestone(2, 'draft')],
-      async ({ milestoneId: id }) => {
-        calls.push(id);
-      },
+      const rows: BulkRowAnswer<number>[] = [];
+
+      for (const key of keys) {
+        const result = results[key] ?? 'published';
+
+        rows.push(errors[key] === undefined ? { key, result } : { key, result, error: errors[key] });
+        if (result === 'stopped') break;
+      }
+
+      return { rows, behind: false };
+    };
+
+    return { sent, send };
+  }
+
+  test('sends every row in one request and counts what each became', async () => {
+    const progress: number[] = [];
+    const { sent, send } = answering({ 2: 'already_published' });
+
+    const outcome = await publishAll(
+      [milestone(3, 'draft'), milestone(2, 'draft'), milestone(1, 'draft')],
+      keyOf,
+      send,
       (done) => progress.push(done),
     );
 
-    expect(calls).toEqual([3, 2]);
-    expect(progress).toEqual([1, 2]);
-    expect(outcome).toEqual({ total: 2, published: 2, alreadyPublished: 0, skipped: [], stopped: null });
+    expect(sent).toEqual([[3, 2, 1]]);
+    expect(progress).toEqual([3]);
+    expect(outcome).toEqual({ total: 3, published: 2, alreadyPublished: 1, skipped: [], stopped: null });
   });
 
-  // One at a time: the next request starts only once the previous one has answered.
-  test('does not start a request before the previous one answers', async () => {
-    const started: number[] = [];
-    const answers: (() => void)[] = [];
+  test('sends more than the limit as several requests, each after the one before', async () => {
+    const rows = Array.from({ length: BULK_PUBLISH_LIMIT + 1 }, (_, index) => milestone(index + 1, 'draft'));
+    const { sent, send } = answering();
+    const progress: number[] = [];
 
-    const running = publishInTurn([milestone(1, 'draft'), milestone(2, 'draft')], ({ milestoneId: id }) => {
-      started.push(id);
+    const outcome = await publishAll(rows, keyOf, send, (done) => progress.push(done));
 
-      return new Promise<void>((resolve) => answers.push(resolve));
-    });
-
-    await Promise.resolve();
-    expect(started).toEqual([1]);
-
-    answers[0]!();
-    await vi.waitFor(() => expect(started).toEqual([1, 2]));
-
-    answers[1]!();
-    expect((await running).published).toBe(2);
+    expect(sent.map((keys) => keys.length)).toEqual([BULK_PUBLISH_LIMIT, 1]);
+    expect(progress).toEqual([BULK_PUBLISH_LIMIT, BULK_PUBLISH_LIMIT + 1]);
+    expect(outcome.published).toBe(BULK_PUBLISH_LIMIT + 1);
   });
 
-  test('skips a row the check refuses (400) and goes on', async () => {
+  // A refused row and one another screen saved meanwhile are both skipped:
+  // the run goes on past them.
+  test('skips a refused row and a failed one, with the worker’s words, and goes on', async () => {
     const refused = milestone(2, 'draft');
+    const failed = milestone(3, 'draft');
+    const { send } = answering({ 2: 'refused', 3: 'failed' }, { 2: SOURCES_PROBLEM, 3: '別の画面' });
 
-    const outcome = await publishInTurn(
-      [milestone(1, 'draft'), refused, milestone(3, 'draft')],
-      async ({ milestoneId: id }) => {
-        if (id === 2) throw REFUSED;
-      },
-    );
+    const outcome = await publishAll([milestone(1, 'draft'), refused, failed, milestone(4, 'draft')], keyOf, send);
 
     expect(outcome).toEqual({
-      total: 3,
+      total: 4,
       published: 2,
       alreadyPublished: 0,
-      skipped: [{ row: refused, reason: SOURCES_PROBLEM }],
+      skipped: [
+        { row: refused, reason: SOURCES_PROBLEM },
+        { row: failed, reason: '別の画面' },
+      ],
       stopped: null,
     });
   });
 
-  // Published by another request since the table was read: that request may
-  // have recorded the publish and failed to write the public JSON, so this
-  // run does not say it published the row.
-  test('counts a row found published already apart from those it published', async () => {
-    const progress: number[] = [];
+  test('stops at the row the worker stopped at, leaving the rows after it untried', async () => {
+    const stoppedAt = milestone(2, 'draft');
+    const { send } = answering({ 2: 'stopped' }, { 2: 'この節目が見つかりません' });
 
-    const outcome = await publishInTurn(
-      [milestone(1, 'draft'), milestone(2, 'draft'), milestone(3, 'draft')],
-      async ({ milestoneId: id }) => (id === 2 ? ALREADY_PUBLISHED : undefined),
-      (done) => progress.push(done),
-    );
+    const outcome = await publishAll([milestone(1, 'draft'), stoppedAt, milestone(3, 'draft')], keyOf, send);
 
-    expect(progress).toEqual([1, 2, 3]);
-    expect(outcome).toEqual({ total: 3, published: 2, alreadyPublished: 1, skipped: [], stopped: null });
+    expect(outcome.published).toBe(1);
+    expect(outcome.stopped).toEqual({ row: stoppedAt, reason: 'この節目が見つかりません' });
+    expect(outcomeSummary(outcome).untried).toBe(1);
+  });
+
+  test('sends no later request after a stop', async () => {
+    const rows = Array.from({ length: BULK_PUBLISH_LIMIT + 1 }, (_, index) => milestone(index + 1, 'draft'));
+    const { sent, send } = answering({ 5: 'stopped' }, { 5: 'x' });
+
+    await publishAll(rows, keyOf, send);
+
+    expect(sent).toHaveLength(1);
   });
 
   test.each([
-    ['the network', new AdminApiError(0, '/subscribers/milestones/2/publish could not be reached: TypeError')],
-    // A field a save refuses is not what the run skips for: the row is not
-    // short of sources, and calling it so would send the person to the wrong place.
-    ['a 400 that is not a refused publish', new AdminApiError(400, { error: 'footprints event 3 is not a milestone' })],
+    ['the network', new AdminApiError(0, '/subscribers/bulk-publish could not be reached: TypeError')],
     ['a 5xx', new AdminApiError(500, null)],
+    ['a 400 for a body it could not read', new AdminApiError(400, { error: '処理に失敗しました' })],
     ['anything that is not an answer from the worker', new TypeError('boom')],
-  ])('stops at a failure of %s and tries nothing after it', async (_, error) => {
-    const calls: number[] = [];
-    const failed = milestone(3, 'draft');
-    const progress: number[] = [];
+  ])('stops at the first row of a request that fails as a whole, from %s', async (_, error) => {
+    const first = milestone(1, 'draft');
 
-    const outcome = await publishInTurn(
-      [milestone(1, 'draft'), milestone(2, 'draft'), failed, milestone(4, 'draft')],
-      async ({ milestoneId: id }) => {
-        calls.push(id);
-        if (id === 2) throw REFUSED;
-        if (id === 3) throw error;
-      },
-      (done) => progress.push(done),
-    );
+    const outcome = await publishAll([first, milestone(2, 'draft')], keyOf, () => Promise.reject(error));
 
-    expect(calls).toEqual([1, 2, 3]);
-    expect(progress).toEqual([1, 2]);
-    expect(outcome.published).toBe(1);
-    expect(outcome.skipped.map((s) => s.row.milestoneId)).toEqual([2]);
-    expect(outcome.stopped).toEqual({ row: failed, reason: String(error.message) });
+    expect(outcome).toEqual({
+      total: 2,
+      published: 0,
+      alreadyPublished: 0,
+      skipped: [],
+      stopped: { row: first, reason: error.message },
+    });
+    expect(outcomeSummary(outcome).untried).toBe(1);
   });
 
   // The page was left mid-run: nothing more is sent.
-  test('sends no row once the run is abandoned', async () => {
-    const calls: number[] = [];
+  test('sends no request once the run is abandoned', async () => {
+    const rows = Array.from({ length: BULK_PUBLISH_LIMIT + 1 }, (_, index) => milestone(index + 1, 'draft'));
+    const { sent, send } = answering();
     let left = false;
 
-    const outcome = await publishInTurn(
-      [milestone(1, 'draft'), milestone(2, 'draft'), milestone(3, 'draft')],
-      async ({ milestoneId: id }) => {
-        calls.push(id);
+    const outcome = await publishAll(
+      rows,
+      keyOf,
+      async (keys) => {
         left = true;
+
+        return await send(keys);
       },
       undefined,
       () => left,
     );
 
-    expect(calls).toEqual([1]);
-    expect(outcome).toEqual({ total: 3, published: 1, alreadyPublished: 0, skipped: [], stopped: null });
+    expect(sent).toHaveLength(1);
+    expect(outcome.published).toBe(BULK_PUBLISH_LIMIT);
+    expect(outcomeSummary(outcome).untried).toBe(1);
   });
 
-  // The page was left while a row's read was on its way: that row's publish
-  // was not sent, so it is untried like the rows after it.
-  test('ends the run at a row whose publish noticed the page was left', async () => {
-    const calls: number[] = [];
+  test('sends nothing for a run abandoned before it began', async () => {
+    const { sent, send } = answering();
 
-    const outcome = await publishInTurn(
-      [milestone(1, 'draft'), milestone(2, 'draft'), milestone(3, 'draft')],
-      async ({ milestoneId: id }) => {
-        calls.push(id);
-        if (id === 2) return ABANDONED;
+    await publishAll([milestone(1, 'draft')], keyOf, send, undefined, () => true);
+
+    expect(sent).toEqual([]);
+  });
+
+  // The public JSON could not be brought up to date with a request's rows:
+  // nothing more is sent, as R2 is likely still failing.
+  test('sends no later request once an answer says the public JSON is behind', async () => {
+    const rows = Array.from({ length: BULK_PUBLISH_LIMIT + 1 }, (_, index) => milestone(index + 1, 'draft'));
+    const sent: number[][] = [];
+
+    const outcome = await publishAll(rows, keyOf, async (keys) => {
+      sent.push(keys);
+
+      return { rows: keys.map((key) => ({ key, result: 'failed' as const, error: '反映に失敗' })), behind: true };
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(outcome.skipped).toHaveLength(BULK_PUBLISH_LIMIT);
+    expect(outcomeSummary(outcome).untried).toBe(1);
+  });
+
+  test('does not count a row the answer names by a key that was not sent, and ends the run there', async () => {
+    const rows = Array.from({ length: BULK_PUBLISH_LIMIT + 1 }, (_, index) => milestone(index + 1, 'draft'));
+    const sent: number[][] = [];
+
+    const outcome = await publishAll(rows, keyOf, async (keys) => {
+      sent.push(keys);
+
+      return {
+        rows: keys.map((key) => ({ key: String(key) as unknown as number, result: 'published' as const })),
+        behind: false,
+      };
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(outcome.published).toBe(0);
+    expect(outcomeSummary(outcome).untried).toBe(BULK_PUBLISH_LIMIT + 1);
+  });
+
+  test('ends the run at an answer that names a key it was not sent, keeping the rows it counted', async () => {
+    const rows = Array.from({ length: BULK_PUBLISH_LIMIT + 1 }, (_, index) => milestone(index + 1, 'draft'));
+    const sent: number[][] = [];
+
+    const outcome = await publishAll(rows, keyOf, async (keys) => {
+      sent.push(keys);
+
+      return {
+        rows: [...keys.map((key) => ({ key, result: 'published' as const })), { key: 999, result: 'published' }],
+        behind: false,
+      };
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(outcome.published).toBe(BULK_PUBLISH_LIMIT);
+    expect(outcomeSummary(outcome).untried).toBe(1);
+  });
+
+  test('counts a key the answer names twice once, and ends the run there', async () => {
+    const rows = Array.from({ length: BULK_PUBLISH_LIMIT + 1 }, (_, index) => milestone(index + 1, 'draft'));
+    const sent: number[][] = [];
+    const progress: number[] = [];
+
+    const outcome = await publishAll(
+      rows,
+      keyOf,
+      async (keys) => {
+        sent.push(keys);
+
+        // The last key left out, the first named twice.
+        return {
+          rows: [...keys.slice(0, -1), keys[0]!].map((key) => ({ key, result: 'published' as const })),
+          behind: false,
+        };
       },
+      (done) => progress.push(done),
     );
 
-    expect(calls).toEqual([1, 2]);
-    expect(outcome).toEqual({ total: 3, published: 1, alreadyPublished: 0, skipped: [], stopped: null });
+    expect(sent).toHaveLength(1);
+    expect(progress).toEqual([BULK_PUBLISH_LIMIT - 1]);
     expect(outcomeSummary(outcome).untried).toBe(2);
   });
 
-  // A 404 (the row was deleted since the list was read) is not a refused
-  // check: the list the run started from is no longer the database's.
-  test('stops at any other 4xx too', async () => {
-    const outcome = await publishInTurn([milestone(1, 'draft'), milestone(2, 'draft')], async ({ milestoneId: id }) => {
-      if (id === 1) throw new AdminApiError(404, { error: 'no subscriber milestone 1' });
-    });
+  // An answer that leaves rows out without a stop: those rows were not tried.
+  test('ends the run at an answer that leaves rows out', async () => {
+    const outcome = await publishAll([milestone(1, 'draft'), milestone(2, 'draft')], keyOf, async () => ({
+      rows: [{ key: 1, result: 'published' }],
+      behind: false,
+    }));
 
-    expect(outcome.published).toBe(0);
-    expect(outcome.stopped?.reason).toBe('no subscriber milestone 1');
+    expect(outcome.published).toBe(1);
+    expect(outcomeSummary(outcome).untried).toBe(1);
   });
 });
-
 describe('outcomeSummary', () => {
   const row = milestone(1, 'draft');
   const stoppedAt = milestone(2, 'draft');

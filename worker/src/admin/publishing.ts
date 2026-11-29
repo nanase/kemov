@@ -89,9 +89,10 @@ export interface PublishTarget {
   /**
    * The public JSON's text, built from `latest` - the latest revision of
    * every entity of `entity`, and of `alsoBuiltFrom` (each row says which
-   * it is) - with `change`, when there is one, applied over them: each
-   * revision it logs (`loggedRevisions`), a `publish` body in place of
-   * whatever its key had, or `null` to leave its key out.
+   * it is) - with `changes` applied over them in order: each revision they
+   * log (`loggedRevisionsOf`), a `publish` body in place of whatever its key
+   * had, or `null` to leave its key out. Empty for a build from `revision`
+   * alone; more than one for まとめて公開 (#321).
    *
    * It may read D1 through `env` for what no revision holds. A failure there
    * is treated as one to write the JSON.
@@ -100,7 +101,7 @@ export interface PublishTarget {
     env: Env,
     now: Date,
     latest: readonly LatestRevisionRow[],
-    change: RevisionChange | null,
+    changes: readonly RevisionChange[],
   ): string | Promise<string>;
 }
 
@@ -154,6 +155,11 @@ export function loggedRevisions(target: PublishTarget, change: RevisionChange): 
     { entity: target.entity, key: change.key, action: change.action, body: change.body },
     ...(change.alongside ?? []),
   ];
+}
+
+/** `loggedRevisions` for every one of `changes`, in order. */
+export function loggedRevisionsOf(target: PublishTarget, changes: readonly RevisionChange[]): LoggedRevision[] {
+  return changes.flatMap((change) => loggedRevisions(target, change));
 }
 
 /**
@@ -218,6 +224,28 @@ async function latestRevisionsOf(env: Env, entities: readonly RevisionEntity[]):
   return results;
 }
 
+/**
+ * The newest `revision_id` of each of `keys` of `entity`, 0 for one with
+ * none - what a publish holds its row to (`whileRevision`), for several rows
+ * at once (#321). One query, whatever the number of keys.
+ */
+export async function newestRevisionsOf(
+  env: Env,
+  entity: RevisionEntity,
+  keys: readonly string[],
+): Promise<Map<string, number>> {
+  const { results } = await env.DB.prepare(
+    `SELECT entity_key, MAX(revision_id) AS revision_id FROM revision
+      WHERE entity = ?1 AND entity_key IN (SELECT value FROM json_each(?2))
+      GROUP BY entity_key`,
+  )
+    .bind(entity, JSON.stringify(keys))
+    .all<{ entity_key: string; revision_id: number }>();
+  const byKey = new Map(results.map((row) => [row.entity_key, row.revision_id]));
+
+  return new Map(keys.map((key) => [key, byKey.get(key) ?? 0]));
+}
+
 /** The latest revisions `target`'s JSON is built from: `entity`'s and `alsoBuiltFrom`'s. */
 function builtFrom(env: Env, target: PublishTarget): Promise<LatestRevisionRow[]> {
   return latestRevisionsOf(env, [target.entity, ...(target.alsoBuiltFrom ?? [])]);
@@ -230,21 +258,23 @@ async function readCutoff(env: Env, target: PublishTarget): Promise<number | nul
 
 /**
  * The bodies the public JSON is built from: every entity's latest revision
- * that is a `publish`, with `change`'s own revision, when there is one,
- * applied over it. Parsed, and in no particular order - the caller sorts
- * them as its JSON wants. `latest` holds the rows of `change`'s entity
- * alone: a key is only unique within its entity. `liveBodiesOf` reads one
- * entity out of several.
+ * that is a `publish`, with each of `changes`' own revisions applied over
+ * it - of several for one key, the last. Parsed, and in no particular order
+ * - the caller sorts them as its JSON wants. `latest` holds the rows of
+ * `changes`' entity alone: a key is only unique within its entity.
+ * `liveBodiesOf` reads one entity out of several.
  */
 export function liveBodies(
   latest: readonly LatestRevisionRow[],
-  change: RevisionChange | null,
+  changes: readonly RevisionChange[],
 ): Record<string, unknown>[] {
+  const own = [...new Map(changes.map((change) => [change.key, change] as const)).values()];
+  const keys = new Set(own.map((change) => change.key));
   const others = latest
-    .filter((row) => row.entity_key !== change?.key && row.action !== 'withdraw' && row.body !== null)
+    .filter((row) => !keys.has(row.entity_key) && row.action !== 'withdraw' && row.body !== null)
     .map((row) => JSON.parse(row.body!) as Record<string, unknown>);
 
-  return change === null || change.body === null ? others : [...others, change.body];
+  return [...others, ...own.flatMap((change) => (change.body === null ? [] : [change.body]))];
 }
 
 /**
@@ -455,7 +485,7 @@ async function bringUpToDate(
     }
 
     try {
-      const json = await target.buildJson(env, now, latest, null);
+      const json = await target.buildJson(env, now, latest, []);
       const put = await putJson(env, target, json);
 
       written = {
@@ -474,28 +504,33 @@ async function bringUpToDate(
   }
 }
 
+/** One row's change for `publishChanges`: its revisions, and the statements that save the row. */
+export interface ChangeToPublish {
+  change: RevisionChange;
+  rowStatements: readonly D1PreparedStatement[];
+}
+
+/**
+ * What `publishChanges` logged for one `ChangeToPublish`: `revisionId` and
+ * `loggedAlongside` as `PublishOutcome` has them for a single change.
+ */
+export interface LoggedChange {
+  revisionId: number | null;
+  loggedAlongside: readonly LoggedRevision[];
+}
+
+/** `PublishOutcome` for several changes, with what was logged for each of them in their order. */
+export type PublishChangesOutcome =
+  | { written: true; logged: readonly LoggedChange[]; publicationId: number | null; byteLength: number }
+  | { written: false; recorded: false; error: string }
+  | { written: false; recorded: true; logged: readonly LoggedChange[]; error: string };
+
 /**
  * Writes `target`'s JSON with `change` applied, then records `rowStatements`
  * (the row's own save, its new status) and the revisions for `change` in one
  * batch, brings the JSON up to date with whatever else was recorded
  * meanwhile (`bringUpToDate`), and records the `publication` row naming the
- * newest revision the JSON has.
- *
- * `{ written: false, recorded: false }` is answered, and nothing run, when
- * the JSON cannot be written to R2. A failure to read what the JSON is built
- * from, or to count the write, is thrown before anything is written, as any
- * D1 failure is. So is a failure of the batch, once the JSON was built again
- * from `revision` - which the failed batch left as it was - or left in
- * `publication_write` when that could not be done either.
- *
- * The row's own revision is logged only while the row is still there, and
- * meets `change.whileRow` when there is one, as `revisionStatement`
- * (lib/revision.ts) cannot say: a row deleted between the caller's read and
- * this batch gets no `publish` revision, and the JSON already written with
- * its body is built again without it. `alongside` is logged under the same
- * condition, and each under its own `whileLatest`. The JSON written before
- * the batch is trusted only when every revision it was built with was
- * logged: one left out is a body nothing recorded.
+ * newest revision the JSON has - `publishChanges` for one change.
  */
 export async function publishChange(
   env: Env,
@@ -504,11 +539,70 @@ export async function publishChange(
   rowStatements: readonly D1PreparedStatement[],
   now: Date,
 ): Promise<PublishOutcome> {
+  const outcome = await publishChanges(env, target, [{ change, rowStatements }], now);
+
+  if (!outcome.written && !outcome.recorded) return outcome;
+
+  const { revisionId, loggedAlongside } = outcome.logged[0]!;
+
+  if (!outcome.written) return { written: false, recorded: true, revisionId, error: outcome.error };
+
+  return {
+    written: true,
+    revisionId,
+    loggedAlongside,
+    publicationId: outcome.publicationId,
+    byteLength: outcome.byteLength,
+  };
+}
+
+/**
+ * Writes `target`'s JSON with every one of `changes` applied, then records
+ * each one's `rowStatements` and revisions in one batch, brings the JSON up
+ * to date with whatever else was recorded meanwhile (`bringUpToDate`), and
+ * records the `publication` row naming the newest revision the JSON has. For
+ * まとめて公開 (#321), so that the JSON is written once for all the rows
+ * rather than once for each.
+ *
+ * `{ written: false, recorded: false }` is answered, and nothing run, when
+ * the JSON cannot be written to R2. A failure to read what the JSON is built
+ * from, or to count the write, is thrown before anything is written, as any
+ * D1 failure is. So is a failure of the batch, once the JSON was built again
+ * from `revision` - which the failed batch left as it was - or left in
+ * `publication_write` when that could not be done either.
+ *
+ * Each row's own revision is logged only while the row is still there, and
+ * meets its `change.whileRow` when there is one, as `revisionStatement`
+ * (lib/revision.ts) cannot say: a row deleted between the caller's read and
+ * this batch gets no `publish` revision, and the JSON already written with
+ * its body is built again without it. Its `alongside` is logged under the
+ * same condition, and each under its own `whileLatest`. One row left out
+ * leaves the others as they are: each is held to its own condition alone.
+ *
+ * Two changes may bring along the same revision - two streams performing
+ * one tune - with the same body. The first one logged takes the key's
+ * `whileLatest` on, so the other is not logged a second time; either being
+ * logged is enough.
+ *
+ * The JSON written before the batch is trusted only when every revision it
+ * was built with was logged: one left out is a body nothing recorded.
+ */
+export async function publishChanges(
+  env: Env,
+  target: PublishTarget,
+  changes: readonly ChangeToPublish[],
+  now: Date,
+): Promise<PublishChangesOutcome> {
   const before = await builtFrom(env, target);
   // Read before the build, which may read it too: one that moves on in
   // between makes the check build again, which costs a write and no more.
   const cutoff = await readCutoff(env, target);
-  const json = await target.buildJson(env, now, before, change);
+  const json = await target.buildJson(
+    env,
+    now,
+    before,
+    changes.map(({ change }) => change),
+  );
   const writeId = await startWrite(env, target);
   let version: string;
 
@@ -525,32 +619,42 @@ export async function publishChange(
     writeIds: [writeId],
     byteLength: byteLength(json),
   };
+  const statements: D1PreparedStatement[] = [];
+  // Where each change's revisions sit in the batch: its `alongside` from
+  // `start`, and its own right after them.
+  const spans = changes.map(({ change, rowStatements }) => {
+    // The row still there, and as `whileRow` asks: what each revision of the change is logged under.
+    const rowStill = `EXISTS (SELECT 1 FROM ${target.table}
+                       WHERE ${target.keyColumn} = ?5${change.whileRow === undefined ? '' : ` AND (${change.whileRow})`})`;
+    const logRevision = (revision: LoggedRevision) =>
+      env.DB.prepare(
+        `INSERT INTO revision (entity, entity_key, action, body, created_via)
+         SELECT ?1, ?2, ?3, ?4, 'admin'
+         WHERE ${rowStill}
+           AND (?6 IS NULL
+                OR (SELECT COALESCE(MAX(revision_id), 0) FROM revision WHERE entity = ?1 AND entity_key = ?2) = ?6)`,
+      ).bind(
+        revision.entity,
+        revision.key,
+        revision.action,
+        bodyText(revision.body),
+        change.key,
+        revision.whileLatest ?? null,
+      );
+    const [own, ...alongside] = loggedRevisions(target, change);
+    const start = statements.length + rowStatements.length;
+
+    // The row's own last: see `RevisionChange.alongside`.
+    statements.push(...rowStatements, ...alongside.map(logRevision), logRevision(own!));
+
+    return { alongside, start };
+  });
   let results: D1Result[];
-  // The row still there, and as `whileRow` asks: what each revision of the batch is logged under.
-  const rowStill = `EXISTS (SELECT 1 FROM ${target.table}
-                     WHERE ${target.keyColumn} = ?5${change.whileRow === undefined ? '' : ` AND (${change.whileRow})`})`;
-  const logRevision = (revision: LoggedRevision) =>
-    env.DB.prepare(
-      `INSERT INTO revision (entity, entity_key, action, body, created_via)
-       SELECT ?1, ?2, ?3, ?4, 'admin'
-       WHERE ${rowStill}
-         AND (?6 IS NULL
-              OR (SELECT COALESCE(MAX(revision_id), 0) FROM revision WHERE entity = ?1 AND entity_key = ?2) = ?6)`,
-    ).bind(
-      revision.entity,
-      revision.key,
-      revision.action,
-      bodyText(revision.body),
-      change.key,
-      revision.whileLatest ?? null,
-    );
-  const [own, ...alongside] = loggedRevisions(target, change);
 
   try {
-    // The row's own last: see `RevisionChange.alongside`.
-    results = await env.DB.batch([...rowStatements, ...alongside.map(logRevision), logRevision(own!)]);
+    results = await env.DB.batch(statements);
   } catch (error) {
-    // The JSON has a change nothing recorded: built again from `revision`,
+    // The JSON has changes nothing recorded: built again from `revision`,
     // or left in `publication_write` for the list's 「本番に反映」 when that fails too.
     const repaired = await bringUpToDate(env, target, now, { ...first, own: [] }, false);
 
@@ -559,29 +663,40 @@ export async function publishChange(
     throw error;
   }
 
-  const revision = results[results.length - 1]!;
-  const revisionId = revision.meta.changes > 0 ? revision.meta.last_row_id : null;
-  const alongsideResults = results.slice(rowStatements.length, results.length - 1);
-  const loggedAlongside = alongside.filter((_, index) => alongsideResults[index]!.meta.changes > 0);
-  const alongsideIds = alongsideResults.flatMap((result) => (result.meta.changes > 0 ? [result.meta.last_row_id] : []));
+  const logged = spans.map(({ alongside, start }) => {
+    const alongsideResults = results.slice(start, start + alongside.length);
+    const revision = results[start + alongside.length]!;
+
+    return {
+      revisionId: revision.meta.changes > 0 ? revision.meta.last_row_id : null,
+      loggedAlongside: alongside.filter((_, index) => alongsideResults[index]!.meta.changes > 0),
+      alongsideIds: alongsideResults.flatMap((result) => (result.meta.changes > 0 ? [result.meta.last_row_id] : [])),
+    };
+  });
+  const ownIds = logged.flatMap(({ revisionId, alongsideIds }) =>
+    revisionId === null ? alongsideIds : [revisionId, ...alongsideIds],
+  );
+  const loggedKeys = new Set(
+    logged.flatMap(({ loggedAlongside }) => loggedAlongside.map((revision) => `${revision.entity}:${revision.key}`)),
+  );
 
   // Trusted only with every revision recorded: without one, the JSON carries
   // a body nothing recorded.
-  const upToDate = await bringUpToDate(
-    env,
-    target,
-    now,
-    { ...first, own: revisionId === null ? alongsideIds : [revisionId, ...alongsideIds] },
-    revisionId !== null && loggedAlongside.length === alongside.length,
-  );
+  const trusted =
+    logged.every(({ revisionId }) => revisionId !== null) &&
+    spans.every(({ alongside }) => alongside.every((revision) => loggedKeys.has(`${revision.entity}:${revision.key}`)));
+  const upToDate = await bringUpToDate(env, target, now, { ...first, own: ownIds }, trusted);
+  const answered = logged.map(({ revisionId, loggedAlongside }) => ({ revisionId, loggedAlongside }));
 
-  if (!upToDate.current) return { written: false, recorded: true, revisionId, error: upToDate.error };
+  if (!upToDate.current) return { written: false, recorded: true, logged: answered, error: upToDate.error };
 
   return {
     written: true,
-    revisionId,
-    loggedAlongside,
-    publicationId: await settle(env, target, upToDate),
+    logged: answered,
+    // The changes are recorded and the JSON has them: a `publication` row
+    // that could not be recorded leaves them waiting for 「本番に反映」 rather
+    // than failing a request whose rows went through.
+    publicationId: await settle(env, target, upToDate).catch(() => null),
     byteLength: upToDate.written.byteLength,
   };
 }
@@ -641,7 +756,7 @@ export async function republish(
 > {
   const before = await builtFrom(env, target);
   const cutoff = await readCutoff(env, target);
-  const json = await target.buildJson(env, now, before, null);
+  const json = await target.buildJson(env, now, before, []);
   const put = await putJson(env, target, json);
 
   const upToDate = await bringUpToDate(

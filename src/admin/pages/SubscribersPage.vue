@@ -17,26 +17,23 @@ import {
   linkableEvents,
   milestonesQuery,
   STATUS_OPTIONS,
-  toFormFields,
-  toRequestBody,
   type SubscriberMilestone,
 } from '../lib/subscriber-milestones';
-import { SAVE_TOAST, writeBody } from '../lib/editing';
+import { SAVE_TOAST } from '../lib/editing';
 import { countText } from '../lib/list-count';
 import { useListTotal } from '../lib/list-total';
 import {
-  ABANDONED,
   allTicked,
-  ALREADY_PUBLISHED,
   BULK_TEXT,
   isTickable,
-  publishInTurn,
+  publishAll,
   tickedRows,
   ticksAfterReload,
   toggleAll,
   toggleTick,
   type BulkPublishOutcome as Outcome,
 } from '../lib/bulk-publish';
+import type { BulkPublishAnswer } from '../lib/bulk-publish-answer';
 import { milestonesBandText } from '../lib/republish';
 import type { MilestonesPending } from '../lib/subscriber-milestones-publish';
 import { showToast } from '../lib/toast';
@@ -290,10 +287,10 @@ async function created(milestoneId: number): Promise<void> {
 }
 
 /**
- * まとめて公開: sends each ticked draft through 「公開」, one at a time, with
- * the fields it has saved when its turn comes (lib/bulk-publish.ts). The
- * filters and the ticks are locked meanwhile, so the rows stay the ones the
- * confirmation counted. The list is read again afterwards, stopped or not,
+ * まとめて公開: sends the ticked drafts to the worker in one request, which
+ * publishes each with the fields it has saved by then (lib/bulk-publish.ts).
+ * The filters and the ticks are locked meanwhile, so the rows stay the ones
+ * the confirmation counted. The list is read again afterwards, stopped or not,
  * and that puts the open panel's saved fields back - so its unsaved changes
  * are asked about too, after the run itself is agreed to, so that declining
  * the run keeps them.
@@ -307,25 +304,12 @@ async function publishTicked(): Promise<void> {
   bulkProgress.value = { done: 0, total: targets.length };
 
   try {
-    bulkOutcome.value = await publishInTurn(
+    bulkOutcome.value = await publishAll(
       targets,
-      async ({ milestoneId }) => {
-        // Read again just before: the table can be older than the row - a
-        // save whose answer came after another row was opened is not in it.
-        const saved = await getJson<SubscriberMilestone>(`/subscribers/milestones/${milestoneId}`);
-
-        // Left while the read was on its way: no publish starts after that.
-        if (left) return ABANDONED;
-
-        // Published elsewhere since the table was read. Not counted as
-        // published by this run: that publish may not have reached the public JSON.
-        if (saved.status !== 'draft') return ALREADY_PUBLISHED;
-
-        await postJson(
-          `/subscribers/milestones/${milestoneId}/publish`,
-          writeBody(toRequestBody(toFormFields(saved)), saved),
-        );
-      },
+      keyOf,
+      // The worker reads each row itself: the table can be older than the
+      // row - a save whose answer came after another row was opened is not in it.
+      (ids) => postJson<BulkPublishAnswer<number>>('/subscribers/bulk-publish', { ids }),
       (done) => {
         bulkProgress.value = { done, total: targets.length };
       },
@@ -338,8 +322,8 @@ async function publishTicked(): Promise<void> {
   }
 }
 
-// Whether the page was left: a run on its way sends no row after that, so it
-// does not go on unseen (lib/bulk-publish.ts's `publishInTurn`).
+// Whether the page was left: a run on its way sends no request after that, so it
+// does not go on unseen (lib/bulk-publish.ts's `publishAll`).
 let left = false;
 
 onUnmounted(() => {

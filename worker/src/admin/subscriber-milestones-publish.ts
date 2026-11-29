@@ -8,14 +8,17 @@ import {
   isWhitelistedSource,
   ownVideoIdsOf,
   readSourceWhitelist,
+  videoChannelsOf,
   youtubeVideoIdOf,
 } from '../lib/source-whitelist';
 import { formatTimestamp } from '../lib/time';
 import { heldToVersion, writtenAt, type HeldToVersion } from '../lib/edit-version';
+import { bulkResponse, isPositiveId, publishInBulk, readBulkIds, type BulkStep } from './bulk-publish';
 import {
   isBehind,
   latestRevisions,
   liveBodies,
+  newestRevisionsOf,
   publishChange,
   republish,
   type LatestRevisionRow,
@@ -29,12 +32,14 @@ import {
   readMilestone,
   readMilestones,
   newestRevisionOf,
+  NO_MILESTONE_TEXT,
   noMilestoneResponse,
   savedRow,
   saveStatements,
   sourceUrlProblem,
   updateMilestone,
   validatedFields,
+  validatedSavedFields,
   withFields,
   type MilestoneFields,
   type MilestoneStatus,
@@ -112,10 +117,20 @@ export interface SourcesJudgement {
  */
 export async function judgeSources(
   env: Env,
-  input: { channelId: string; announcedBy: string; urls: readonly string[] },
+  input: SourcesInput,
   whitelist: readonly string[],
 ): Promise<SourcesJudgement> {
-  const own = await ownVideoIdsOf(env, input.urls, input.channelId);
+  return judgeSourcesAs(input, whitelist, await ownVideoIdsOf(env, input.urls, input.channelId));
+}
+
+interface SourcesInput {
+  channelId: string;
+  announcedBy: string;
+  urls: readonly string[];
+}
+
+/** `judgeSources`, with `own` - the video ids among `input.urls` of the milestone's own channel - already read. */
+function judgeSourcesAs(input: SourcesInput, whitelist: readonly string[], own: ReadonlySet<string>): SourcesJudgement {
   const hostsSeen = new Set<string>();
 
   // Only a URL a save accepts counts: an empty row, plain http, or one
@@ -297,20 +312,23 @@ function publicEntryOf(body: PublishedBody, live: ReadonlyMap<number, LiveEvent>
 }
 
 /** The `publish` bodies the public JSON is built from: the milestones' rows among `latest`, with `change` applied. */
-function liveMilestoneBodies(latest: readonly LatestRevisionRow[], change: RevisionChange | null): PublishedBody[] {
+function liveMilestoneBodies(
+  latest: readonly LatestRevisionRow[],
+  changes: readonly RevisionChange[],
+): PublishedBody[] {
   return liveBodies(
     latest.filter((row) => row.entity === 'subscriber_milestone'),
-    change,
+    changes,
   ) as unknown as PublishedBody[];
 }
 
-/** The milestones of the public JSON, built from `latest` with `change` applied, by date reached and then by id. */
+/** The milestones of the public JSON, built from `latest` with `changes` applied, by date reached and then by id. */
 async function publicMilestones(
   env: Env,
   latest: readonly LatestRevisionRow[],
-  change: RevisionChange | null,
+  changes: readonly RevisionChange[],
 ): Promise<PublicMilestone[]> {
-  const bodies = liveMilestoneBodies(latest, change);
+  const bodies = liveMilestoneBodies(latest, changes);
   const live = await liveEvents(env, linkedEventIds(bodies));
   const milestones = bodies.map((body) => publicEntryOf(body, live));
 
@@ -350,12 +368,12 @@ export const MILESTONES_TARGET: PublishTarget = {
     env: Env,
     now: Date,
     latest: readonly LatestRevisionRow[],
-    change: RevisionChange | null,
+    changes: readonly RevisionChange[],
   ): Promise<string> {
     return JSON.stringify({
       published_at: formatTimestamp(now),
       shape_version: SUBSCRIBER_MILESTONES_SHAPE_VERSION,
-      milestones: await publicMilestones(env, latest, change),
+      milestones: await publicMilestones(env, latest, changes),
     });
   },
 };
@@ -573,6 +591,125 @@ export async function publishMilestone(
 }
 
 /**
+ * POST /admin/api/subscribers/bulk-publish - まとめて公開 (#321). The body is
+ * `{ ids }`, the milestones ticked on the list in the order it shows them,
+ * and each is published as it is saved, as its own 「公開」 would publish
+ * the fields read just before - in this one request, with the public JSON
+ * written once for them all (bulk-publish.ts).
+ *
+ * Read in the order sent: a milestone no longer a draft is
+ * `already_published`; one whose sources are not enough is `refused`, and
+ * nothing is written for it - not even the save its own 「公開」 makes of
+ * the fields sent, since these are the saved ones. A milestone that is gone,
+ * or whose saved fields a save would no longer accept (a linked event no
+ * longer a milestone), is where the request stops, as a run of 「公開」s
+ * stopped there.
+ *
+ * Each row is written only while it is still the draft it was read as, at
+ * the version it was read at, with no revision recorded since, as
+ * `saveAndPublish` writes one (`leftAs`).
+ */
+export async function publishMilestonesInBulk(env: Env, body: Record<string, unknown>, now: Date): Promise<Response> {
+  const ids = readBulkIds(body, isPositiveId);
+
+  if ('error' in ids) return ids.error;
+
+  // The newest revisions before the rows, as `publishMilestone` reads them.
+  const revisionsBefore = await newestRevisionsOf(env, 'subscriber_milestone', ids.map(String));
+  const saved = await readMilestones(env, ids);
+  const drafts = ids.flatMap((milestoneId) => {
+    const row = saved.get(milestoneId);
+
+    return row?.milestone.status === 'draft' ? [row] : [];
+  });
+  const [validated, whitelist, videoChannels] = await Promise.all([
+    validatedSavedFields(env, drafts),
+    readSourceWhitelist(env),
+    videoChannelsOf(
+      env,
+      drafts.flatMap((row) => row.sources.map((source) => source.url)),
+    ),
+  ]);
+  const steps: BulkStep<number>[] = [];
+
+  for (const milestoneId of ids) {
+    const existing = saved.get(milestoneId);
+
+    if (existing === undefined) {
+      steps.push({ key: milestoneId, result: 'stopped', error: NO_MILESTONE_TEXT });
+      break;
+    }
+
+    if (existing.milestone.status !== 'draft') {
+      steps.push({ key: milestoneId, result: 'already_published' });
+      continue;
+    }
+
+    const fields = validated.get(milestoneId)!;
+
+    if ('error' in fields) {
+      steps.push({ key: milestoneId, result: 'stopped', error: fields.error.message });
+      break;
+    }
+
+    const next = withFields(existing, fields, 'published');
+    const urls = next.sources.map((source) => source.url);
+    const own = new Set(
+      urls.flatMap((url) => {
+        const videoId = youtubeVideoIdOf(url);
+
+        return videoId !== null && videoChannels.get(videoId) === next.milestone.channel_id ? [videoId] : [];
+      }),
+    );
+    const judgement = judgeSourcesAs(
+      { channelId: next.milestone.channel_id, announcedBy: next.milestone.announced_by, urls },
+      whitelist,
+      own,
+    );
+
+    if (!judgement.enough) {
+      steps.push({ key: milestoneId, result: 'refused', error: SOURCES_PROBLEM });
+      continue;
+    }
+
+    const revisionBefore = revisionsBefore.get(String(milestoneId))!;
+    const held = { whileVersion: existing.milestone.edit_version };
+
+    steps.push({
+      key: milestoneId,
+      publish: {
+        change: {
+          key: String(milestoneId),
+          action: 'publish',
+          body: publishedBodyOf(next),
+          whileRow: leftAs('published', revisionBefore, held),
+        },
+        rowStatements: saveStatements(env, milestoneId, fields, {
+          status: 'published',
+          whileStatus: 'draft',
+          whileRevision: revisionBefore,
+          ...held,
+        }),
+      },
+    });
+  }
+
+  return bulkResponse(
+    await publishInBulk(
+      env,
+      {
+        target: MILESTONES_TARGET,
+        read: readMilestones,
+        goneText: NO_MILESTONE_TEXT,
+        notWrittenText: NOT_WRITTEN_TEXT,
+      },
+      steps,
+      now,
+    ),
+  );
+}
+
+/**
  * PUT /admin/api/subscribers/milestones/:milestoneId - 「保存」. A draft is
  * saved as a draft (subscriber-milestones.ts's `updateMilestone`). A
  * published milestone's save reaches the public site at once, and is
@@ -731,7 +868,7 @@ async function publishState(env: Env) {
     isBehind(env, MILESTONES_TARGET.target),
   ]);
 
-  const live = await liveEvents(env, linkedEventIds(liveMilestoneBodies(own, null)));
+  const live = await liveEvents(env, linkedEventIds(liveMilestoneBodies(own, [])));
   const pending = own
     .filter((row) => row.revision_id > lastRevisionId)
     .map((row) => ({ milestoneId: Number(row.entity_key), latestAction: row.action }));
@@ -848,7 +985,7 @@ export async function publishSubscriberMilestonesNow(env: Env, now: Date): Promi
   return jsonResponse({
     published: true,
     publicationId: outcome.publicationId,
-    milestoneCount: liveMilestoneBodies(outcome.latest, null).length,
+    milestoneCount: liveMilestoneBodies(outcome.latest, []).length,
     byteLength: outcome.byteLength,
   });
 }
@@ -866,7 +1003,7 @@ export async function publishSubscriberMilestonesNow(env: Env, now: Date): Promi
 export async function republishMilestonesForEvents(env: Env, now: Date): Promise<void> {
   try {
     const [own, stored] = await Promise.all([latestRevisions(env, 'subscriber_milestone'), storedJson(env)]);
-    const bodies = liveMilestoneBodies(own, null);
+    const bodies = liveMilestoneBodies(own, []);
     const live = await liveEvents(env, linkedEventIds(bodies));
     const linked = new Map(bodies.map((body) => [body.milestone_id, body.event_id]));
 

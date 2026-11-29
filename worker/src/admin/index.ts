@@ -8,12 +8,20 @@ import { lookupChannel } from './channel-lookup';
 import { ackCollectTask, listCollectTasks, markCollectTaskUnavailable, retryCollectTask } from './collect-tasks';
 import { listDrafts } from './drafts';
 import { createEvent, deleteEvent, getEvent, listEvents, noEventResponse } from './footprints';
-import { pendingFootprints, publishEvent, publishFootprintsNow, saveEvent, withdrawEvent } from './footprints-publish';
+import {
+  pendingFootprints,
+  publishEvent,
+  publishEventsInBulk,
+  publishFootprintsNow,
+  saveEvent,
+  withdrawEvent,
+} from './footprints-publish';
 import { createPerson, deletePerson, getPerson, listPeople, noPersonResponse, updatePerson } from './genet-people';
 import {
   pendingGenetMusic,
   publishGenetMusicNow,
   publishStream,
+  publishStreamsInBulk,
   saveStream,
   saveTune,
   withdrawStream,
@@ -35,6 +43,7 @@ import {
   checkSources,
   pendingSubscriberMilestones,
   publishMilestone,
+  publishMilestonesInBulk,
   publishSubscriberMilestonesNow,
   saveMilestone,
   withdrawMilestone,
@@ -193,6 +202,14 @@ export async function handleAdminRequest(
     return await pendingFootprints(env);
   }
 
+  if (segments.length === 4 && name === 'footprints' && sub === 'bulk-publish') {
+    if (request.method !== 'POST') return methodNotAllowed(request, 'POST');
+
+    const body = await readJsonObject(request);
+
+    return 'error' in body ? body.error : await publishEventsInBulk(env, body.value, instant);
+  }
+
   if (segments.length === 4 && name === 'footprints' && sub === 'publish') {
     if (request.method !== 'POST') return methodNotAllowed(request, 'POST');
 
@@ -200,7 +217,7 @@ export async function handleAdminRequest(
   }
 
   // The same shape as footprints' routes: `sub` is the literal 'milestones',
-  // 'pending', 'publish' or 'source-check', and the id and action follow it.
+  // 'pending', 'publish', 'bulk-publish' or 'source-check', and the id and action follow it.
   if (segments.length === 4 && name === 'subscribers' && sub === 'milestones') {
     if (request.method === 'POST') {
       const body = await readJsonObject(request);
@@ -265,6 +282,14 @@ export async function handleAdminRequest(
     if (request.method !== 'GET') return methodNotAllowed(request, 'GET');
 
     return await pendingSubscriberMilestones(env);
+  }
+
+  if (segments.length === 4 && name === 'subscribers' && sub === 'bulk-publish') {
+    if (request.method !== 'POST') return methodNotAllowed(request, 'POST');
+
+    const body = await readJsonObject(request);
+
+    return 'error' in body ? body.error : await publishMilestonesInBulk(env, body.value, instant);
   }
 
   if (segments.length === 4 && name === 'subscribers' && sub === 'publish') {
@@ -379,6 +404,14 @@ export async function handleAdminRequest(
     if (request.method !== 'GET') return methodNotAllowed(request, 'GET');
 
     return await pendingGenetMusic(env);
+  }
+
+  if (segments.length === 4 && name === 'genet' && sub === 'bulk-publish') {
+    if (request.method !== 'POST') return methodNotAllowed(request, 'POST');
+
+    const body = await readJsonObject(request);
+
+    return 'error' in body ? body.error : await publishStreamsInBulk(env, body.value, instant);
   }
 
   if (segments.length === 4 && name === 'genet' && sub === 'publish') {

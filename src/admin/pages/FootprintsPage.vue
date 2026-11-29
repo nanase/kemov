@@ -9,24 +9,22 @@ import HelpLink from '../components/HelpLink.vue';
 import RepublishBand from '../components/RepublishBand.vue';
 import { AdminApiError, getJson, postJson } from '../lib/api';
 import {
-  ABANDONED,
   allTicked,
-  ALREADY_PUBLISHED,
   BULK_TEXT,
   isTickable,
-  publishInTurn,
+  publishAll,
   tickedRows,
   ticksAfterReload,
   toggleAll,
   toggleTick,
   type BulkPublishOutcome as Outcome,
 } from '../lib/bulk-publish';
-import { SAVE_TOAST, writeBody } from '../lib/editing';
+import type { BulkPublishAnswer } from '../lib/bulk-publish-answer';
+import { SAVE_TOAST } from '../lib/editing';
 import {
   footprintsQuery,
   kindLabel,
   STATUS_OPTIONS,
-  toFormFields,
   withKeptRow,
   type FootprintsEvent,
   type FootprintsMember,
@@ -376,11 +374,10 @@ async function created(eventId: number): Promise<void> {
 }
 
 /**
- * まとめて公開: each ticked draft through 「公開」, one at a time, with the
- * fields it has saved when its turn comes (lib/bulk-publish.ts), as
- * SubscribersPage.vue does. The list is read again afterwards, which puts
- * the open panel's saved fields back, so its unsaved changes are asked
- * about first.
+ * まとめて公開: the ticked drafts in one request, each published with the
+ * fields it has saved by then (lib/bulk-publish.ts), as SubscribersPage.vue
+ * does. The list is read again afterwards, which puts the open panel's
+ * saved fields back, so its unsaved changes are asked about first.
  */
 async function publishTicked(): Promise<void> {
   const targets = bulkTargets.value;
@@ -392,19 +389,11 @@ async function publishTicked(): Promise<void> {
   bulkProgress.value = { done: 0, total: targets.length };
 
   try {
-    bulkOutcome.value = await publishInTurn(
+    bulkOutcome.value = await publishAll(
       targets,
-      async ({ eventId }) => {
-        // Read again just before: the table can be older than the row.
-        const saved = await getJson<FootprintsEvent>(`/footprints/events/${eventId}`);
-
-        // Left while the read was on its way: no publish starts after that.
-        if (left) return ABANDONED;
-
-        if (saved.status !== 'draft') return ALREADY_PUBLISHED;
-
-        await postJson(`/footprints/events/${eventId}/publish`, writeBody(toFormFields(saved), saved));
-      },
+      keyOf,
+      // The worker reads each row itself: the table can be older than the row.
+      (ids) => postJson<BulkPublishAnswer<number>>('/footprints/bulk-publish', { ids }),
       (done) => {
         bulkProgress.value = { done, total: targets.length };
       },
@@ -417,8 +406,8 @@ async function publishTicked(): Promise<void> {
   }
 }
 
-// Whether the page was left: a run on its way sends no row after that, so it
-// does not go on unseen (lib/bulk-publish.ts's `publishInTurn`).
+// Whether the page was left: a run on its way sends no request after that, so it
+// does not go on unseen (lib/bulk-publish.ts's `publishAll`).
 let left = false;
 
 onUnmounted(() => {

@@ -4,8 +4,11 @@ import { refusal, refuse } from '../lib/refusal';
 import { readSourceWhitelist, sourcesEnough } from '../lib/source-whitelist';
 import { formatTimestamp } from '../lib/time';
 import { heldToVersion, writtenAt, type HeldToVersion } from '../lib/edit-version';
+import type { BulkPublishAnswer } from '../../../src/admin/lib/bulk-publish-answer';
+import { bulkResponse, isPositiveId, publishInBulk, readBulkIds, type BulkStep } from './bulk-publish';
 import {
   newestRevisionOf,
+  NO_EVENT_TEXT,
   noEventResponse,
   present,
   publicShapeOf,
@@ -15,6 +18,7 @@ import {
   saveStatements,
   updateEvent,
   validatedFields,
+  validatedSavedFields,
   withFields,
   type EventFields,
   type EventStatus,
@@ -24,6 +28,7 @@ import {
   latestRevisions,
   liveBodies,
   isBehind,
+  newestRevisionsOf,
   publishChange,
   republish,
   type LatestRevisionRow,
@@ -172,7 +177,7 @@ async function isOutdated(
   latest: readonly LatestRevisionRow[],
   whitelist: readonly string[],
 ): Promise<boolean> {
-  const built = JSON.stringify(footprintsEvents(liveBodies(latest, null), whitelist));
+  const built = JSON.stringify(footprintsEvents(liveBodies(latest, []), whitelist));
   const object = await env.PUBLIC_DATA.get(OBJECT_KEY);
 
   if (object === null) return built !== '[]';
@@ -221,8 +226,8 @@ function footprintsTarget(whitelist: readonly string[]): PublishTarget {
     objectKey: OBJECT_KEY,
     table: 'footprints_event',
     keyColumn: 'event_id',
-    buildJson(_env: Env, now: Date, latest: readonly LatestRevisionRow[], change: RevisionChange | null): string {
-      return footprintsJson(now, liveBodies(latest, change), whitelist);
+    buildJson(_env: Env, now: Date, latest: readonly LatestRevisionRow[], changes: readonly RevisionChange[]): string {
+      return footprintsJson(now, liveBodies(latest, changes), whitelist);
     },
   };
 }
@@ -460,6 +465,115 @@ export async function publishEvent(
   if ('error' in fields) return fields.error;
 
   return await saveAndPublish(env, existing, revisionBefore, held, fields, now);
+}
+
+/**
+ * POST /admin/api/footprints/bulk-publish - まとめて公開 (#321): `{ ids }`,
+ * the events ticked on the list in the order it shows them, each published
+ * as it is saved, in this one request - subscriber-milestones-publish.ts's
+ * `publishMilestonesInBulk` for あしあと, with the same answer for each row.
+ * A refused event is not saved, and an event that is gone, or whose saved
+ * fields a save would no longer accept (a member no longer on the list), is
+ * where the request stops.
+ *
+ * The milestones JSON is built again once, after the timeline was, as each
+ * event's own 「公開」 does (`republishMilestonesForEvents`).
+ */
+export async function publishEventsInBulk(env: Env, body: Record<string, unknown>, now: Date): Promise<Response> {
+  const ids = readBulkIds(body, isPositiveId);
+
+  if ('error' in ids) return ids.error;
+
+  // The newest revisions before the rows, as `publishEvent` reads them.
+  const revisionsBefore = await newestRevisionsOf(env, 'footprints_event', ids.map(String));
+  const saved = await readEvents(env, ids);
+  const drafts = ids.flatMap((eventId) => {
+    const row = saved.get(eventId);
+
+    return row?.event.status === 'draft' ? [row] : [];
+  });
+  const [validated, whitelist] = await Promise.all([validatedSavedFields(env, drafts), readSourceWhitelist(env)]);
+  const steps: BulkStep<number>[] = [];
+
+  for (const eventId of ids) {
+    const existing = saved.get(eventId);
+
+    if (existing === undefined) {
+      steps.push({ key: eventId, result: 'stopped', error: NO_EVENT_TEXT });
+      break;
+    }
+
+    if (existing.event.status !== 'draft') {
+      steps.push({ key: eventId, result: 'already_published' });
+      continue;
+    }
+
+    const fields = validated.get(eventId)!;
+
+    if ('error' in fields) {
+      steps.push({ key: eventId, result: 'stopped', error: fields.error.message });
+      break;
+    }
+
+    const next = withFields(existing, fields, 'published');
+    const problems = publishProblems(next);
+
+    if (problems.length > 0) {
+      steps.push({ key: eventId, result: 'refused', error: problems.map((p) => p.message).join(' / ') });
+      continue;
+    }
+
+    const revisionBefore = revisionsBefore.get(String(eventId))!;
+    const held = { whileVersion: existing.event.edit_version };
+
+    steps.push({
+      key: eventId,
+      publish: {
+        change: {
+          key: String(eventId),
+          action: 'publish',
+          body: publicShapeOf(next, whitelist),
+          whileRow: leftAs('published', revisionBefore, held),
+        },
+        rowStatements: saveStatements(env, eventId, fields, {
+          status: 'published',
+          whileStatus: 'draft',
+          whileRevision: revisionBefore,
+          ...held,
+        }),
+      },
+    });
+  }
+
+  let answer: BulkPublishAnswer<number>;
+
+  try {
+    answer = await publishInBulk(
+      env,
+      {
+        target: footprintsTarget(whitelist),
+        read: readEvents,
+        goneText: NO_EVENT_TEXT,
+        notWrittenText: NOT_WRITTEN_TEXT,
+      },
+      steps,
+      now,
+    );
+  } catch (error) {
+    // A batch that failed has the timeline built again from what was
+    // recorded, which may have moved it on to other requests' revisions.
+    await republishMilestonesForEvents(env, now);
+
+    throw error;
+  }
+
+  // Recorded: the timeline may have moved on, even for a row whose revision
+  // was not logged, since the rebuild takes in other requests' too.
+  if (answer.rows.some((row) => row.result === 'published' || row.result === 'failed')) {
+    await republishMilestonesForEvents(env, now);
+  }
+
+  return bulkResponse(answer);
 }
 
 /**
@@ -729,7 +843,7 @@ export async function publishFootprintsNow(env: Env, now: Date): Promise<Respons
   return jsonResponse({
     published: true,
     publicationId: outcome.publicationId,
-    eventCount: liveBodies(outcome.latest, null).length,
+    eventCount: liveBodies(outcome.latest, []).length,
     byteLength: outcome.byteLength,
   });
 }
