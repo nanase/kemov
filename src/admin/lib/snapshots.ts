@@ -79,7 +79,7 @@ export const DAY_COLUMNS: SortColumns<SnapshotDay, DaySortKey> = {
   ticks: { value: (d) => d.ticks },
 };
 
-/** Newest day first, as the screen has always shown them. */
+/** The sort the table starts on (#322): newest day first. */
 export const DAY_SORT: SortState<DaySortKey> = { key: 'date', dir: 'desc' };
 
 export type TickSortKey = 'excluded' | 'fetchedAt' | 'subscribers' | 'views';
@@ -92,5 +92,5 @@ export const TICK_COLUMNS: SortColumns<SnapshotTick, TickSortKey> = {
   views: { value: (t) => t.viewCount },
 };
 
-/** Newest tick first, as the screen has always shown them. */
+/** The sort the table starts on (#322): newest tick first. */
 export const TICK_SORT: SortState<TickSortKey> = { key: 'fetchedAt', dir: 'desc' };

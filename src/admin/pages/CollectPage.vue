@@ -1,19 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { onMounted, ref } from 'vue';
 
 import HelpLink from '../components/HelpLink.vue';
 import SortHeader from '../components/SortHeader.vue';
 import { AdminApiError, getJson, postJson } from '../lib/api';
-import {
-  COLLECT_COLUMNS,
-  COLLECT_SORT,
-  kindLabel,
-  targetLabel,
-  type CollectSortKey,
-  type CollectTask,
-} from '../lib/collect-tasks';
+import { COLLECT_COLUMNS, COLLECT_SORT, kindLabel, targetLabel, type CollectTask } from '../lib/collect-tasks';
 import { jstClock } from '../lib/snapshots';
-import { nextSort, sortRows } from '../lib/table-sort';
+import { useTableSort } from '../lib/table-sort';
 import { showToast } from '../lib/toast';
 
 /**
@@ -30,12 +23,7 @@ const loadError = ref<string | null>(null);
 // a single busyKey did exactly that, since a second row starting its own
 // action stops matching the first row's own comparison.
 const busyKeys = ref<Set<string>>(new Set());
-const sort = ref(COLLECT_SORT);
-const sorted = computed(() => sortRows(tasks.value, COLLECT_COLUMNS, sort.value));
-
-function sortBy(key: CollectSortKey): void {
-  sort.value = nextSort(sort.value, key);
-}
+const { sort, sorted, sortBy } = useTableSort(() => tasks.value, COLLECT_COLUMNS, COLLECT_SORT);
 
 function rowKey(task: CollectTask): string {
   return `${task.kind}/${task.targetId}`;
@@ -118,10 +106,10 @@ onMounted(load);
         <table v-if="tasks.length > 0" class="grid">
           <thead>
             <tr>
-              <SortHeader column="kind" :sort="sort" @sort="sortBy">種別</SortHeader>
-              <SortHeader column="target" :sort="sort" @sort="sortBy">対象</SortHeader>
-              <SortHeader column="attempts" :sort="sort" @sort="sortBy">試行回数</SortHeader>
-              <SortHeader column="updatedAt" :sort="sort" @sort="sortBy">最終更新 (JST)</SortHeader>
+              <SortHeader column="kind" :current="sort" @sort="sortBy">種別</SortHeader>
+              <SortHeader column="target" :current="sort" @sort="sortBy">対象</SortHeader>
+              <SortHeader column="attempts" :current="sort" @sort="sortBy">試行回数</SortHeader>
+              <SortHeader column="updatedAt" :current="sort" @sort="sortBy">最終更新 (JST)</SortHeader>
               <th>操作</th>
             </tr>
           </thead>

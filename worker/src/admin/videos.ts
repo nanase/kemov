@@ -3,7 +3,7 @@ import type { Env } from '../lib/env';
 import { jsonResponse } from '../lib/json';
 import { rankSql, readListSort, type ListDir } from '../lib/list-sort';
 import { LOAD_FAILED, MEMBER_NOT_FOUND_TEXT, QUERY_TOO_LONG_TEXT, refusal, refuse } from '../lib/refusal';
-import { AVAILABILITIES, TYPES } from './video-overrides';
+import { AVAILABILITIES, VIDEO_TYPES } from '../lib/video';
 
 /**
  * Reading `video` for the 配信・動画 screen to pick one from (#144's data
@@ -27,9 +27,8 @@ const DEFAULT_LIMIT = 50;
 // the escaped, `%`-wrapped pattern this function actually sends.
 const D1_LIKE_PATTERN_BYTE_LIMIT = 50;
 
-// The 配信・動画 screen's columns (#322). A kind sorts by the order the values
-// an override may take are listed in; equal values keep the list's own
-// order, newest first.
+// The columns the list sorts by (#322). A kind sorts by the order its values
+// are listed in; equal values keep the list's own order, newest first.
 const VIDEO_SORTS = ['title', 'publishedAt', 'type', 'availability', 'override'] as const;
 
 type VideoSort = (typeof VIDEO_SORTS)[number];
@@ -38,10 +37,10 @@ const VIDEO_ORDER: Record<VideoSort, (dir: ListDir) => string> = {
   title: (dir) => `title ${dir}`,
   publishedAt: (dir) => `published_at ${dir}`,
   // A video not yet classified has no type, and goes last both ways.
-  type: (dir) => `type IS NULL, ${rankSql('type', TYPES)} ${dir}`,
+  type: (dir) => `type IS NULL, ${rankSql('type', VIDEO_TYPES)} ${dir}`,
   availability: (dir) => `${rankSql('availability', AVAILABILITIES)} ${dir}`,
-  // The column is empty for a video with no override, and an empty cell goes last both ways.
-  override: () => 'NOT EXISTS (SELECT 1 FROM video_override o WHERE o.video_id = video.video_id)',
+  // A yes or no, overridden first ascending: the first press shows the overridden videos.
+  override: (dir) => `NOT EXISTS (SELECT 1 FROM video_override o WHERE o.video_id = video.video_id) ${dir}`,
 };
 
 interface VideoRow {
@@ -79,12 +78,12 @@ export async function listVideos(
   q: string | null,
   channelId: string | null,
   limitParam: string | null,
-  sortParam: string | null = null,
-  dirParam: string | null = null,
+  sortParam: string | null,
+  dirParam: string | null,
 ): Promise<Response> {
   const sort = readListSort(sortParam, dirParam, VIDEO_SORTS, { key: 'publishedAt', dir: 'desc' });
 
-  if (sort instanceof Response) return sort;
+  if ('error' in sort) return sort.error;
 
   if (channelId !== null) {
     const known = await env.DB.prepare('SELECT 1 FROM channel WHERE channel_id = ?1').bind(channelId).first();

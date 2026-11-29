@@ -31,7 +31,6 @@ import {
   withKeptRow,
   type FootprintsEvent,
   type FootprintsMember,
-  type FootprintsSortKey,
 } from '../lib/footprints';
 import type { FootprintsPending } from '../lib/footprints-publish';
 import { isShortOfSources, useWhitelist, SOURCE_TEXT } from '../lib/footprints-sources';
@@ -40,7 +39,7 @@ import { liveMarkFor } from '../lib/publishing';
 import { footprintsBandText } from '../lib/republish';
 import { countText } from '../lib/list-count';
 import { useListTotal } from '../lib/list-total';
-import { nextSort, sortRows } from '../lib/table-sort';
+import { useTableSort } from '../lib/table-sort';
 import { showToast } from '../lib/toast';
 import { confirmDiscard } from '../lib/unsaved-guard';
 
@@ -78,6 +77,7 @@ const { whitelist, failed: whitelistFailed, load: loadWhitelist } = useWhitelist
 const shortOnly = ref(false);
 // The row last saved, published or withdrawn, kept in the table at the place
 // it had until another row is selected or a filter changes (`withKeptRow`).
+// The place is in the order shown, whichever column the table is sorted by.
 const keptId = ref<number | null>(null);
 let keptIndex = 0;
 // The kept row as it was when kept: what the table shows when it cannot be read again.
@@ -109,14 +109,18 @@ function keptOnly(e: FootprintsEvent): boolean {
   return !answeredIds.value.has(e.eventId) || (shortOnlyApplied.value && !isShortOfSources(e, whitelist.value));
 }
 
-// The rows in the order the table shows them (#322): every other list here -
-// the ticks, the count, the kept row's place - is by key, or in the worker's order.
-const sort = ref(FOOTPRINTS_SORT);
-const sorted = computed(() => sortRows(shown.value, FOOTPRINTS_COLUMNS, sort.value));
+// The rows in the order the table shows them (#322). A row in the table only
+// because it is kept is not sorted with the rest: it stays where it was shown.
+const {
+  sort,
+  sorted: sortedAnswered,
+  sortBy,
+} = useTableSort(() => shown.value.filter((e) => !keptOnly(e)), FOOTPRINTS_COLUMNS, FOOTPRINTS_SORT);
+const sorted = computed(() => {
+  const kept = shown.value.find(keptOnly);
 
-function sortBy(key: FootprintsSortKey): void {
-  sort.value = nextSort(sort.value, key);
-}
+  return kept === undefined ? sortedAnswered.value : withKeptRow(sortedAnswered.value, kept, keptIndex);
+});
 
 const matchedCount = computed(() => shown.value.filter((e) => !keptOnly(e)).length);
 const keyOf = (e: FootprintsEvent): number => e.eventId;
@@ -253,8 +257,8 @@ async function readKept(eventId: number): Promise<FootprintsEvent | null> {
 /** The panel's own save, publish, withdraw or delete: the row it shows stays in the table. */
 function keepAndReload(): Promise<void> {
   keptId.value = selectedId.value;
-  keptIndex = events.value.findIndex((e) => e.eventId === selectedId.value);
-  keptCopy = events.value[keptIndex] ?? null;
+  keptIndex = sorted.value.findIndex((e) => e.eventId === selectedId.value);
+  keptCopy = events.value.find((e) => e.eventId === selectedId.value) ?? null;
 
   return reload();
 }
@@ -516,13 +520,13 @@ onMounted(() => {
                   @change="ticked = toggleAll(ticked, shown, keyOf)"
                 />
               </th>
-              <SortHeader column="status" :sort="sort" @sort="sortBy">状態</SortHeader>
-              <SortHeader column="date" :sort="sort" @sort="sortBy">日付</SortHeader>
-              <SortHeader column="kind" :sort="sort" @sort="sortBy">種類</SortHeader>
-              <SortHeader column="title" :sort="sort" @sort="sortBy">タイトル</SortHeader>
+              <SortHeader column="status" :current="sort" @sort="sortBy">状態</SortHeader>
+              <SortHeader column="date" :current="sort" @sort="sortBy">日付</SortHeader>
+              <SortHeader column="kind" :current="sort" @sort="sortBy">種類</SortHeader>
+              <SortHeader column="title" :current="sort" @sort="sortBy">タイトル</SortHeader>
               <th>メンバー</th>
-              <SortHeader column="sources" :sort="sort" @sort="sortBy">出典</SortHeader>
-              <SortHeader column="eventId" :sort="sort" @sort="sortBy">event_id</SortHeader>
+              <SortHeader column="sources" :current="sort" @sort="sortBy">出典</SortHeader>
+              <SortHeader column="eventId" :current="sort" @sort="sortBy">event_id</SortHeader>
             </tr>
           </thead>
           <tbody>

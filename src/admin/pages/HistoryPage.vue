@@ -17,12 +17,11 @@ import {
   revisionsQuery,
   targetLabel,
   type Publication,
-  type PublicationSortKey,
   type Revision,
   type RevisionListItem,
   type RevisionSortKey,
 } from '../lib/revisions';
-import { nextSort, sortRows } from '../lib/table-sort';
+import { nextSort, useTableSort, type SortState } from '../lib/table-sort';
 import { jstClock } from '../lib/snapshots';
 
 /**
@@ -44,16 +43,19 @@ const fromFilter = ref('');
 const toFilter = ref('');
 // The history is sorted by the worker, which answers only its first page;
 // 公開の記録 comes whole and is sorted here (#322).
+// The heading shows the sort of the rows on view: it changes when the answer
+// for a new sort is shown, not when the request goes, so a failed request
+// leaves the heading and the rows agreeing. `requestedSort` is the latest asked for.
 const revisionSort = ref(REVISION_SORT);
-const publicationSort = ref(PUBLICATION_SORT);
-const sortedPublications = computed(() => sortRows(publications.value, PUBLICATION_COLUMNS, publicationSort.value));
+let requestedSort = REVISION_SORT;
+const {
+  sort: publicationSort,
+  sorted: sortedPublications,
+  sortBy: sortPublicationsBy,
+} = useTableSort(() => publications.value, PUBLICATION_COLUMNS, PUBLICATION_SORT);
 
 function sortRevisionsBy(key: RevisionSortKey): void {
-  revisionSort.value = nextSort(revisionSort.value, key);
-}
-
-function sortPublicationsBy(key: PublicationSortKey): void {
-  publicationSort.value = nextSort(publicationSort.value, key);
+  void loadRevisions(nextSort(requestedSort, key));
 }
 
 const selectedId = ref<number | null>(null);
@@ -68,9 +70,10 @@ const detailLoading = ref(false);
 // response still on the latest one.
 let revisionsGeneration = 0;
 
-async function loadRevisions(): Promise<void> {
+async function loadRevisions(sort: SortState<RevisionSortKey> = requestedSort): Promise<void> {
   loading.value = true;
   loadError.value = null;
+  requestedSort = sort;
 
   const generation = ++revisionsGeneration;
 
@@ -82,15 +85,18 @@ async function loadRevisions(): Promise<void> {
         from: fromFilter.value === '' ? null : fromFilter.value,
         to: toFilter.value === '' ? null : toFilter.value,
       },
-      revisionSort.value,
+      sort,
     );
     const body = await getJson<{ revisions: RevisionListItem[] }>(`/revisions${qs}`);
 
     if (generation !== revisionsGeneration) return;
 
     revisions.value = body.revisions;
+    revisionSort.value = sort;
   } catch (error) {
     if (generation !== revisionsGeneration) return;
+
+    requestedSort = revisionSort.value;
 
     loadError.value = error instanceof AdminApiError ? error.message : String(error);
   } finally {
@@ -148,7 +154,7 @@ function formatValue(value: unknown): string {
   return String(value);
 }
 
-watch([entityFilter, actionFilter, fromFilter, toFilter, revisionSort], loadRevisions);
+watch([entityFilter, actionFilter, fromFilter, toFilter], () => loadRevisions());
 
 onMounted(async () => {
   await loadRevisions();
@@ -184,11 +190,11 @@ useCrumbDetail(() => (selectedId.value === null ? null : `版 #${selectedId.valu
         <table class="grid">
           <thead>
             <tr>
-              <SortHeader column="createdAt" :sort="revisionSort" @sort="sortRevisionsBy">日時 (JST)</SortHeader>
-              <SortHeader column="entity" :sort="revisionSort" @sort="sortRevisionsBy">entity</SortHeader>
-              <SortHeader column="entityKey" :sort="revisionSort" @sort="sortRevisionsBy">entity_key</SortHeader>
-              <SortHeader column="action" :sort="revisionSort" @sort="sortRevisionsBy">action</SortHeader>
-              <SortHeader column="createdVia" :sort="revisionSort" @sort="sortRevisionsBy">経路</SortHeader>
+              <SortHeader column="createdAt" :current="revisionSort" @sort="sortRevisionsBy">日時 (JST)</SortHeader>
+              <SortHeader column="entity" :current="revisionSort" @sort="sortRevisionsBy">entity</SortHeader>
+              <SortHeader column="entityKey" :current="revisionSort" @sort="sortRevisionsBy">entity_key</SortHeader>
+              <SortHeader column="action" :current="revisionSort" @sort="sortRevisionsBy">action</SortHeader>
+              <SortHeader column="createdVia" :current="revisionSort" @sort="sortRevisionsBy">経路</SortHeader>
             </tr>
           </thead>
           <tbody>
@@ -228,12 +234,14 @@ useCrumbDetail(() => (selectedId.value === null ? null : `版 #${selectedId.valu
         <table v-else class="grid">
           <thead>
             <tr>
-              <SortHeader column="publishedAt" :sort="publicationSort" @sort="sortPublicationsBy">
+              <SortHeader column="publishedAt" :current="publicationSort" @sort="sortPublicationsBy">
                 公開日時 (JST)
               </SortHeader>
-              <SortHeader column="target" :sort="publicationSort" @sort="sortPublicationsBy">対象</SortHeader>
-              <SortHeader column="objectKey" :sort="publicationSort" @sort="sortPublicationsBy">object_key</SortHeader>
-              <SortHeader column="size" :sort="publicationSort" @sort="sortPublicationsBy">サイズ</SortHeader>
+              <SortHeader column="target" :current="publicationSort" @sort="sortPublicationsBy">対象</SortHeader>
+              <SortHeader column="objectKey" :current="publicationSort" @sort="sortPublicationsBy"
+                >object_key</SortHeader
+              >
+              <SortHeader column="size" :current="publicationSort" @sort="sortPublicationsBy">サイズ</SortHeader>
             </tr>
           </thead>
           <tbody>

@@ -51,6 +51,13 @@ export function overridesNothing(fields: OverrideFormFields): boolean {
   return fields.title === null && fields.type === null && fields.availability === null;
 }
 
+/** Whether the panel's fields differ from `override` as saved, or from no override at all when there is none. */
+export function overrideFieldsChanged(fields: OverrideFormFields, override: VideoOverride | null): boolean {
+  const saved = override === null ? emptyOverrideFields() : toOverrideFormFields(override);
+
+  return (Object.keys(saved) as (keyof OverrideFormFields)[]).some((key) => fields[key] !== saved[key]);
+}
+
 export const TYPE_LABEL: Readonly<Record<string, string>> = { video: '動画', streaming: '配信', shorts: 'ショート' };
 export const AVAILABILITY_LABEL: Readonly<Record<string, string>> = {
   public: '公開',

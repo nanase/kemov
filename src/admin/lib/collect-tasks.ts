@@ -46,5 +46,5 @@ export const COLLECT_COLUMNS: SortColumns<CollectTask, CollectSortKey> = {
   updatedAt: { value: (t) => t.updatedAt },
 };
 
-/** Where the table starts: on the column the rows are read in by, so they stay as they came until a heading is pressed. */
+/** The sort the table starts on (#322): the rows stay as they came until a heading is pressed. */
 export const COLLECT_SORT: SortState<CollectSortKey> = { key: 'updatedAt', dir: 'desc' };

@@ -20,7 +20,6 @@ import {
   milestonesQuery,
   MILESTONES_SORT,
   STATUS_OPTIONS,
-  type MilestonesSortKey,
   type SubscriberMilestone,
 } from '../lib/subscriber-milestones';
 import { SAVE_TOAST } from '../lib/editing';
@@ -40,7 +39,7 @@ import {
 import type { BulkPublishAnswer } from '../lib/bulk-publish-answer';
 import { milestonesBandText } from '../lib/republish';
 import type { MilestonesPending } from '../lib/subscriber-milestones-publish';
-import { nextSort, sortRows } from '../lib/table-sort';
+import { useTableSort } from '../lib/table-sort';
 import { showToast } from '../lib/toast';
 import { confirmDiscard } from '../lib/unsaved-guard';
 
@@ -122,23 +121,16 @@ function eventTitle(eventId: number): string {
   return events.value.find((e) => e.eventId === eventId)?.title ?? `event_id ${eventId}`;
 }
 
-// The rows in the order the table shows them (#322). The ticks and the
-// selection are by key, and the rest reads `milestones` in the worker's order.
-const sort = ref(MILESTONES_SORT);
-const sorted = computed(() =>
-  sortRows(
-    milestones.value,
+// The rows in the order the table shows them (#322). The ticks and the selection are by key.
+const { sort, sorted, sortBy } = useTableSort(
+  () => milestones.value,
+  () =>
     milestonesColumns(
       members.value.map((m) => m.channelId),
       eventTitle,
     ),
-    sort.value,
-  ),
+  MILESTONES_SORT,
 );
-
-function sortBy(key: MilestonesSortKey): void {
-  sort.value = nextSort(sort.value, key);
-}
 
 // See FootprintsPage.vue: a slower response for a filter no longer selected
 // must not overwrite a faster one for the filter that is.
@@ -423,14 +415,14 @@ onMounted(() => {
                   @change="ticked = toggleAll(ticked, milestones, keyOf)"
                 />
               </th>
-              <SortHeader column="status" :sort="sort" @sort="sortBy">状態</SortHeader>
-              <SortHeader column="reachedDate" :sort="sort" @sort="sortBy">達成日</SortHeader>
-              <SortHeader column="member" :sort="sort" @sort="sortBy">メンバー</SortHeader>
-              <SortHeader column="count" :sort="sort" @sort="sortBy">登録者数</SortHeader>
-              <SortHeader column="announcedBy" :sort="sort" @sort="sortBy">公表者</SortHeader>
-              <SortHeader column="sources" :sort="sort" @sort="sortBy">出典</SortHeader>
-              <SortHeader column="event" :sort="sort" @sort="sortBy">関連する出来事</SortHeader>
-              <SortHeader column="milestoneId" :sort="sort" @sort="sortBy">milestone_id</SortHeader>
+              <SortHeader column="status" :current="sort" @sort="sortBy">状態</SortHeader>
+              <SortHeader column="reachedDate" :current="sort" @sort="sortBy">達成日</SortHeader>
+              <SortHeader column="member" :current="sort" @sort="sortBy">メンバー</SortHeader>
+              <SortHeader column="count" :current="sort" @sort="sortBy">登録者数</SortHeader>
+              <SortHeader column="announcedBy" :current="sort" @sort="sortBy">公表者</SortHeader>
+              <SortHeader column="sources" :current="sort" @sort="sortBy">出典</SortHeader>
+              <SortHeader column="event" :current="sort" @sort="sortBy">関連する出来事</SortHeader>
+              <SortHeader column="milestoneId" :current="sort" @sort="sortBy">milestone_id</SortHeader>
             </tr>
           </thead>
           <tbody>

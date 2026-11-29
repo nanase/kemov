@@ -1,3 +1,5 @@
+import { computed, ref, type ComputedRef, type Ref } from 'vue';
+
 /**
  * Sorting a list by one of its columns, pressed in the column's heading (#322).
  * The sort is a view over the rows read: the rows, the selection and the ticks
@@ -91,4 +93,25 @@ export function sortRows<T, K extends string>(
   keyed.sort((a, b) => compareValues(a.value, b.value, state.dir, column.text) || a.index - b.index);
 
   return keyed.map((k) => k.row);
+}
+
+/**
+ * A table's sort for the rows `rows` answers, sorted on the screen: the
+ * heading's state, the rows in its order, and what a heading's press does.
+ * `columns` can be a getter, for columns that read other data (the members'
+ * order, the events' titles).
+ */
+export function useTableSort<T, K extends string>(
+  rows: () => readonly T[],
+  columns: SortColumns<T, K> | (() => SortColumns<T, K>),
+  initial: SortState<K>,
+): { sort: Ref<SortState<K>>; sorted: ComputedRef<T[]>; sortBy: (key: K) => void } {
+  const sort = ref(initial) as Ref<SortState<K>>;
+  const sorted = computed(() => sortRows(rows(), typeof columns === 'function' ? columns() : columns, sort.value));
+
+  function sortBy(key: K): void {
+    sort.value = nextSort(sort.value, key);
+  }
+
+  return { sort, sorted, sortBy };
 }

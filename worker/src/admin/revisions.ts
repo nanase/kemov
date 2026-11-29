@@ -19,7 +19,7 @@ import { isSchemaDate, japanDateEndUtc, japanDateStartUtc } from '../lib/time';
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 
-// The 版の履歴 screen's columns (#322). entity and action sort by the order
+// The columns the history sorts by (#322). entity and action sort by the order
 // ../lib/revision.ts defines them in; equal values keep the history's own
 // order, newest first.
 const REVISION_SORTS = ['createdAt', 'entity', 'entityKey', 'action', 'createdVia'] as const;
@@ -69,8 +69,8 @@ export async function listRevisions(
   fromParam: string | null,
   toParam: string | null,
   limitParam: string | null,
-  sortParam: string | null = null,
-  dirParam: string | null = null,
+  sortParam: string | null,
+  dirParam: string | null,
 ): Promise<Response> {
   if (entity !== null && !(REVISION_ENTITIES as readonly string[]).includes(entity)) {
     return refuse(400, refusal(LOAD_FAILED, `entity must be one of ${REVISION_ENTITIES.join(', ')}`));
@@ -82,7 +82,7 @@ export async function listRevisions(
 
   const sort = readListSort(sortParam, dirParam, REVISION_SORTS, { key: 'createdAt', dir: 'desc' });
 
-  if (sort instanceof Response) return sort;
+  if ('error' in sort) return sort.error;
 
   let limit = DEFAULT_LIMIT;
 

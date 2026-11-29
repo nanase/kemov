@@ -17,21 +17,22 @@ export interface ListSort<K extends string> {
 const DIRS: readonly ListDir[] = ['asc', 'desc'];
 
 /**
- * The sort asked for, or the 400 for one this list does not allow. `sort`
- * alone sorts ascending; neither leaves the list in `fallback`'s order.
+ * The sort asked for, or the 400 for one this list does not allow, as
+ * `readEditableBody` answers. `sort` alone sorts ascending; neither leaves
+ * the list in `fallback`'s order.
  */
 export function readListSort<K extends string>(
   sortParam: string | null,
   dirParam: string | null,
   keys: readonly K[],
   fallback: ListSort<K>,
-): ListSort<K> | Response {
+): ListSort<K> | { error: Response } {
   if (sortParam !== null && !(keys as readonly string[]).includes(sortParam)) {
-    return refuse(400, refusal(LOAD_FAILED, `sort must be one of ${keys.join(', ')}`));
+    return { error: refuse(400, refusal(LOAD_FAILED, `sort must be one of ${keys.join(', ')}`)) };
   }
 
   if (dirParam !== null && !(DIRS as readonly string[]).includes(dirParam)) {
-    return refuse(400, refusal(LOAD_FAILED, `dir must be one of ${DIRS.join(', ')}`));
+    return { error: refuse(400, refusal(LOAD_FAILED, `dir must be one of ${DIRS.join(', ')}`)) };
   }
 
   if (sortParam === null) return dirParam === null ? fallback : { key: fallback.key, dir: dirParam as ListDir };

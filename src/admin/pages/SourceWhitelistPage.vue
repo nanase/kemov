@@ -14,9 +14,8 @@ import {
   WHITELIST_COLUMNS,
   WHITELIST_SORT,
   type SourceWhitelistEntry,
-  type WhitelistSortKey,
 } from '../lib/source-whitelist';
-import { nextSort, sortRows } from '../lib/table-sort';
+import { useTableSort } from '../lib/table-sort';
 import { showToast } from '../lib/toast';
 
 /**
@@ -28,12 +27,6 @@ import { showToast } from '../lib/toast';
  */
 
 const entries = ref<SourceWhitelistEntry[]>([]);
-const sort = ref(WHITELIST_SORT);
-const sorted = computed(() => sortRows(entries.value, WHITELIST_COLUMNS, sort.value));
-
-function sortBy(key: WhitelistSortKey): void {
-  sort.value = nextSort(sort.value, key);
-}
 const loading = ref(false);
 const loadError = ref<string | null>(null);
 
@@ -56,6 +49,8 @@ const busyPrefixes = ref<Set<string>>(new Set());
 const confirming = ref<string | null>(null);
 
 const count = computed(() => entries.value.length);
+// Sorted by the note as saved, not as typed into `drafts`: a row does not move while it is written in (#322).
+const { sort, sorted, sortBy } = useTableSort(() => entries.value, WHITELIST_COLUMNS, WHITELIST_SORT);
 
 async function load(): Promise<void> {
   loading.value = true;
@@ -199,9 +194,9 @@ onMounted(load);
             <table class="grid">
               <thead>
                 <tr>
-                  <SortHeader column="prefix" :sort="sort" @sort="sortBy">URL の先頭</SortHeader>
-                  <SortHeader column="note" :sort="sort" @sort="sortBy">メモ</SortHeader>
-                  <SortHeader column="createdAt" :sort="sort" @sort="sortBy">追加日 (JST)</SortHeader>
+                  <SortHeader column="prefix" :current="sort" @sort="sortBy">URL の先頭</SortHeader>
+                  <SortHeader column="note" :current="sort" @sort="sortBy">メモ</SortHeader>
+                  <SortHeader column="createdAt" :current="sort" @sort="sortBy">追加日 (JST)</SortHeader>
                   <th>操作</th>
                 </tr>
               </thead>

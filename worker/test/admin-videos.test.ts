@@ -42,7 +42,7 @@ describe('listVideos', () => {
     await insertVideo('vid1', 'UCaaa', 'older', { publishedAt: '2026-08-01T00:00:00Z' });
     await insertVideo('vid2', 'UCaaa', 'newer', { publishedAt: '2026-09-01T00:00:00Z' });
 
-    const response = await listVideos(env, null, null, null);
+    const response = await listVideos(env, null, null, null, null, null);
     const body = (await response.json()) as { videos: { videoId: string }[] };
 
     expect(body.videos.map((v) => v.videoId)).toEqual(['vid2', 'vid1']);
@@ -52,7 +52,7 @@ describe('listVideos', () => {
     await insertVideo('vid1', 'UCaaa', 'ジェネットの歌枠');
     await insertVideo('vid2', 'UCaaa', '別の配信');
 
-    const response = await listVideos(env, 'ジェネット', null, null);
+    const response = await listVideos(env, 'ジェネット', null, null, null, null);
     const body = (await response.json()) as { videos: { videoId: string }[] };
 
     expect(body.videos.map((v) => v.videoId)).toEqual(['vid1']);
@@ -62,14 +62,14 @@ describe('listVideos', () => {
     await insertVideo('vid1', 'UCaaa', 'x');
     await insertVideo('vid2', 'UCbbb', 'y');
 
-    const response = await listVideos(env, null, 'UCaaa', null);
+    const response = await listVideos(env, null, 'UCaaa', null, null, null);
     const body = (await response.json()) as { videos: { videoId: string }[] };
 
     expect(body.videos.map((v) => v.videoId)).toEqual(['vid1']);
   });
 
   test('refuses an unknown channelId with 400', async () => {
-    const response = await listVideos(env, null, 'UCnope', null);
+    const response = await listVideos(env, null, 'UCnope', null, null, null);
 
     expect(response.status).toEqual(400);
     expect(await response.json()).toEqual({
@@ -85,7 +85,7 @@ describe('listVideos', () => {
        VALUES ('vid1', '上書き後の題', NULL, NULL, NULL, '2026-09-01T00:00:00Z')`,
     ).run();
 
-    const response = await listVideos(env, null, null, null);
+    const response = await listVideos(env, null, null, null, null, null);
     const body = (await response.json()) as { videos: { videoId: string; hasOverride: boolean }[] };
 
     expect(body.videos).toEqual([expect.objectContaining({ videoId: 'vid1', hasOverride: true })]);
@@ -94,22 +94,22 @@ describe('listVideos', () => {
   test('does not mark a video with no override', async () => {
     await insertVideo('vid1', 'UCaaa', 'x');
 
-    const response = await listVideos(env, null, null, null);
+    const response = await listVideos(env, null, null, null, null, null);
     const body = (await response.json()) as { videos: { hasOverride: boolean }[] };
 
     expect(body.videos[0]!.hasOverride).toEqual(false);
   });
 
   test('defaults to 50, refuses a limit above 100', async () => {
-    expect((await listVideos(env, null, null, '101')).status).toEqual(400);
-    expect((await listVideos(env, null, null, '100')).status).toEqual(200);
-    expect((await listVideos(env, null, null, '0')).status).toEqual(400);
+    expect((await listVideos(env, null, null, '101', null, null)).status).toEqual(400);
+    expect((await listVideos(env, null, null, '100', null, null)).status).toEqual(200);
+    expect((await listVideos(env, null, null, '0', null, null)).status).toEqual(400);
   });
 
   test('respects a limit within range', async () => {
     for (let i = 0; i < 5; i++) await insertVideo(`vid${i}`, 'UCaaa', `x${i}`);
 
-    const response = await listVideos(env, null, null, '2');
+    const response = await listVideos(env, null, null, '2', null, null);
     const body = (await response.json()) as { videos: unknown[] };
 
     expect(body.videos).toHaveLength(2);
@@ -169,13 +169,13 @@ describe('listVideos', () => {
       expect(await ids('availability', 'desc')).toEqual(['gone', 'members', 'open']);
     });
 
-    test('puts the overridden videos first both ways: a video with none has an empty cell', async () => {
+    test('puts the overridden videos first ascending and last descending', async () => {
       await insertVideo('plain', 'UCaaa', 'x', { publishedAt: '2026-09-01T00:00:00Z' });
       await insertVideo('changed', 'UCaaa', 'x', { publishedAt: '2026-01-01T00:00:00Z' });
       await override('changed');
 
       expect(await ids('override', 'asc')).toEqual(['changed', 'plain']);
-      expect(await ids('override', 'desc')).toEqual(['changed', 'plain']);
+      expect(await ids('override', 'desc')).toEqual(['plain', 'changed']);
     });
 
     test('sorts ascending when only sort is given, and turns the default column when only dir is', async () => {
@@ -202,7 +202,7 @@ describe('listVideos', () => {
   // D1's own LIKE/GLOB pattern length limit is 50 bytes, the same reason
   // footprints.ts's listEvents refuses a q this long.
   test('refuses a q whose escaped, wrapped pattern would exceed the D1 LIKE limit', async () => {
-    const response = await listVideos(env, 'a'.repeat(49), null, null);
+    const response = await listVideos(env, 'a'.repeat(49), null, null, null, null);
 
     expect(response.status).toEqual(400);
   });

@@ -15,12 +15,10 @@ import {
   TICK_COLUMNS,
   TICK_SORT,
   todayJst,
-  type DaySortKey,
   type SnapshotDay,
   type SnapshotTick,
-  type TickSortKey,
 } from '../lib/snapshots';
-import { nextSort, sortRows } from '../lib/table-sort';
+import { useTableSort } from '../lib/table-sort';
 import { showToast } from '../lib/toast';
 
 /**
@@ -55,19 +53,13 @@ const saving = ref(false);
 const reasonDraft = ref('');
 
 const selectedTick = computed(() => ticks.value.find((t) => t.fetchedAt === selectedFetchedAt.value) ?? null);
-// Both lists come whole from the worker and are sorted here (#322).
-const daySort = ref(DAY_SORT);
-const tickSort = ref(TICK_SORT);
-const sortedDays = computed(() => sortRows(days.value, DAY_COLUMNS, daySort.value));
-const sortedTicks = computed(() => sortRows(ticks.value, TICK_COLUMNS, tickSort.value));
-
-function sortDaysBy(key: DaySortKey): void {
-  daySort.value = nextSort(daySort.value, key);
-}
-
-function sortTicksBy(key: TickSortKey): void {
-  tickSort.value = nextSort(tickSort.value, key);
-}
+// Both lists are sorted on the screen (#322).
+const { sort: daySort, sorted: sortedDays, sortBy: sortDaysBy } = useTableSort(() => days.value, DAY_COLUMNS, DAY_SORT);
+const {
+  sort: tickSort,
+  sorted: sortedTicks,
+  sortBy: sortTicksBy,
+} = useTableSort(() => ticks.value, TICK_COLUMNS, TICK_SORT);
 
 const troubleDays = computed(() => days.value.filter((d) => d.excluded > 0).length);
 
@@ -234,9 +226,9 @@ useCrumbDetail(() => (selectedTick.value ? jstClock(selectedTick.value.fetchedAt
         <table v-if="!memberLoadError" class="grid">
           <thead>
             <tr>
-              <SortHeader column="excluded" :sort="daySort" @sort="sortDaysBy">扱い</SortHeader>
-              <SortHeader column="date" :sort="daySort" @sort="sortDaysBy">日</SortHeader>
-              <SortHeader column="ticks" :sort="daySort" @sort="sortDaysBy">tick</SortHeader>
+              <SortHeader column="excluded" :current="daySort" @sort="sortDaysBy">扱い</SortHeader>
+              <SortHeader column="date" :current="daySort" @sort="sortDaysBy">日</SortHeader>
+              <SortHeader column="ticks" :current="daySort" @sort="sortDaysBy">tick</SortHeader>
             </tr>
           </thead>
           <tbody>
@@ -271,10 +263,10 @@ useCrumbDetail(() => (selectedTick.value ? jstClock(selectedTick.value.fetchedAt
         <table class="grid">
           <thead>
             <tr>
-              <SortHeader column="excluded" :sort="tickSort" @sort="sortTicksBy">扱い</SortHeader>
-              <SortHeader column="fetchedAt" :sort="tickSort" @sort="sortTicksBy">tick (JST)</SortHeader>
-              <SortHeader column="subscribers" :sort="tickSort" @sort="sortTicksBy">登録者</SortHeader>
-              <SortHeader column="views" :sort="tickSort" @sort="sortTicksBy">再生</SortHeader>
+              <SortHeader column="excluded" :current="tickSort" @sort="sortTicksBy">扱い</SortHeader>
+              <SortHeader column="fetchedAt" :current="tickSort" @sort="sortTicksBy">tick (JST)</SortHeader>
+              <SortHeader column="subscribers" :current="tickSort" @sort="sortTicksBy">登録者</SortHeader>
+              <SortHeader column="views" :current="tickSort" @sort="sortTicksBy">再生</SortHeader>
             </tr>
           </thead>
           <tbody>

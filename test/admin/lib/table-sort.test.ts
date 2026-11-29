@@ -1,4 +1,14 @@
-import { ariaSort, compareValues, nextSort, rankOf, sortRows, type SortColumns } from '@/admin/lib/table-sort';
+import { ref } from 'vue';
+
+import {
+  ariaSort,
+  compareValues,
+  nextSort,
+  rankOf,
+  sortRows,
+  useTableSort,
+  type SortColumns,
+} from '@/admin/lib/table-sort';
 
 describe('nextSort', () => {
   it('turns the column already sorted the other way', () => {
@@ -117,5 +127,36 @@ describe('sortRows', () => {
 
     sortRows(given, columns, { key: 'title', dir: 'asc' });
     expect(ids(given)).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe('useTableSort', () => {
+  test('starts on the sort given, and sorts the rows again when a heading is pressed', () => {
+    const list = ref<Row[]>(rows);
+    const { sort, sorted, sortBy } = useTableSort(() => list.value, columns, { key: 'title', dir: 'asc' });
+
+    expect(ids(sorted.value)).toEqual([2, 4, 1, 3]);
+
+    sortBy('title');
+    expect(sort.value).toEqual({ key: 'title', dir: 'desc' });
+    expect(ids(sorted.value)).toEqual([3, 1, 2, 4]);
+  });
+
+  test('follows the rows and the columns when they are read again', () => {
+    const list = ref<Row[]>(rows.slice(0, 2));
+    const descending = ref(false);
+    const { sorted } = useTableSort(
+      () => list.value,
+      () => ({ ...columns, count: { value: (r: Row) => (descending.value && r.count !== null ? -r.count : r.count) } }),
+      { key: 'count', dir: 'asc' },
+    );
+
+    expect(ids(sorted.value)).toEqual([1, 2]);
+
+    list.value = rows;
+    expect(ids(sorted.value)).toEqual([4, 1, 3, 2]);
+
+    descending.value = true;
+    expect(ids(sorted.value)).toEqual([1, 3, 4, 2]);
   });
 });

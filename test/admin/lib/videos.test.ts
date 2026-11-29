@@ -4,7 +4,9 @@ import {
   fieldForSaveError,
   overridesNothing,
   toOverrideFormFields,
+  overrideFieldsChanged,
   TYPE_LABEL,
+  videosQuery,
   type VideoOverride,
 } from '@/admin/lib/videos';
 
@@ -71,5 +73,40 @@ describe('fieldForSaveError', () => {
 
   test('answers null for a message naming no field this screen tracks', () => {
     expect(fieldForSaveError('at least one of title, type and availability must not be null')).toBeNull();
+  });
+});
+
+describe('videosQuery', () => {
+  test("is empty for no title and the worker's own sort, newest first", () => {
+    expect(videosQuery('  ')).toEqual('');
+    expect(videosQuery('', { key: 'publishedAt', dir: 'desc' })).toEqual('');
+  });
+
+  test('names the trimmed title and a sort other than the default', () => {
+    expect(videosQuery(' 歌枠 ')).toEqual(`?q=${encodeURIComponent('歌枠')}`);
+    expect(videosQuery('', { key: 'publishedAt', dir: 'asc' })).toEqual('?sort=publishedAt&dir=asc');
+    expect(videosQuery('a', { key: 'title', dir: 'desc' })).toEqual('?q=a&sort=title&dir=desc');
+  });
+});
+
+describe('overrideFieldsChanged', () => {
+  const override: VideoOverride = {
+    videoId: 'vid1',
+    title: '上書き後の題',
+    type: null,
+    availability: null,
+    memo: null,
+    updatedAt: '2026-09-01T00:00:00Z',
+  };
+
+  test('is false for the fields as saved, and for empty fields of a video with no override', () => {
+    expect(overrideFieldsChanged(toOverrideFormFields(override), override)).toBe(false);
+    expect(overrideFieldsChanged(emptyOverrideFields(), null)).toBe(false);
+  });
+
+  test('is true once a field differs from what is saved', () => {
+    expect(overrideFieldsChanged({ ...toOverrideFormFields(override), title: '別の題' }, override)).toBe(true);
+    expect(overrideFieldsChanged({ ...toOverrideFormFields(override), memo: 'メモ' }, override)).toBe(true);
+    expect(overrideFieldsChanged({ ...emptyOverrideFields(), type: 'video' }, null)).toBe(true);
   });
 });

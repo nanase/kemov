@@ -25,7 +25,7 @@ describe('listRevisions', () => {
     await insertRevision('channel', 'UCaaa', 'save', { name: 'a' }, '2026-09-10T00:00:00Z');
     await insertRevision('channel', 'UCbbb', 'save', { name: 'b' }, '2026-09-11T00:00:00Z');
 
-    const body = (await (await listRevisions(env, null, null, null, null, null)).json()) as {
+    const body = (await (await listRevisions(env, null, null, null, null, null, null, null)).json()) as {
       revisions: { entityKey: string; body?: unknown }[];
     };
 
@@ -37,7 +37,7 @@ describe('listRevisions', () => {
     await insertRevision('channel', 'UCaaa', 'save', {}, '2026-09-10T00:00:00Z');
     await insertRevision('video_override', 'vid1', 'save', {}, '2026-09-10T00:00:00Z');
 
-    const body = (await (await listRevisions(env, 'channel', null, null, null, null)).json()) as {
+    const body = (await (await listRevisions(env, 'channel', null, null, null, null, null, null)).json()) as {
       revisions: { entity: string }[];
     };
 
@@ -48,7 +48,7 @@ describe('listRevisions', () => {
     await insertRevision('footprints_event', '1', 'publish', {}, '2026-09-10T00:00:00Z');
     await insertRevision('footprints_event', '1', 'withdraw', null, '2026-09-11T00:00:00Z');
 
-    const body = (await (await listRevisions(env, null, 'withdraw', null, null, null)).json()) as {
+    const body = (await (await listRevisions(env, null, 'withdraw', null, null, null, null, null)).json()) as {
       revisions: { action: string }[];
     };
 
@@ -60,7 +60,9 @@ describe('listRevisions', () => {
     await insertRevision('channel', 'UCaaa', 'save', {}, '2026-09-10T14:59:59Z');
     await insertRevision('channel', 'UCbbb', 'save', {}, '2026-09-10T15:00:00Z');
 
-    const body = (await (await listRevisions(env, null, null, '2026-09-11', '2026-09-11', null)).json()) as {
+    const body = (await (
+      await listRevisions(env, null, null, '2026-09-11', '2026-09-11', null, null, null)
+    ).json()) as {
       revisions: { entityKey: string }[];
     };
 
@@ -68,19 +70,19 @@ describe('listRevisions', () => {
   });
 
   test('refuses an unknown entity with 400', async () => {
-    const response = await listRevisions(env, 'not_an_entity', null, null, null, null);
+    const response = await listRevisions(env, 'not_an_entity', null, null, null, null, null, null);
 
     expect(response.status).toEqual(400);
   });
 
   test('refuses an unknown action with 400', async () => {
-    const response = await listRevisions(env, null, 'not_an_action', null, null, null);
+    const response = await listRevisions(env, null, 'not_an_action', null, null, null, null, null);
 
     expect(response.status).toEqual(400);
   });
 
   test('refuses a malformed date with 400', async () => {
-    expect((await listRevisions(env, null, null, '2026/09/10', null, null)).status).toEqual(400);
+    expect((await listRevisions(env, null, null, '2026/09/10', null, null, null, null)).status).toEqual(400);
   });
 
   test('respects limit, and refuses one above the cap', async () => {
@@ -88,10 +90,12 @@ describe('listRevisions', () => {
       await insertRevision('channel', `UC${i}`, 'save', {}, `2026-09-10T00:0${i}:00Z`);
     }
 
-    const limited = (await (await listRevisions(env, null, null, null, null, '2')).json()) as { revisions: unknown[] };
+    const limited = (await (await listRevisions(env, null, null, null, null, '2', null, null)).json()) as {
+      revisions: unknown[];
+    };
 
     expect(limited.revisions.length).toEqual(2);
-    expect((await listRevisions(env, null, null, null, null, '201')).status).toEqual(400);
+    expect((await listRevisions(env, null, null, null, null, '201', null, null)).status).toEqual(400);
   });
 
   describe('sort and dir', () => {

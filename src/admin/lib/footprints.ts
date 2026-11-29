@@ -52,7 +52,7 @@ export const FOOTPRINTS_COLUMNS: SortColumns<FootprintsEvent, FootprintsSortKey>
   eventId: { value: (e) => e.eventId },
 };
 
-/** Where the table starts: on the column the rows are read in by, so they stay as they came until a heading is pressed. */
+/** The sort the table starts on (#322): the rows stay as they came until a heading is pressed. */
 export const FOOTPRINTS_SORT: SortState<FootprintsSortKey> = { key: 'date', dir: 'asc' };
 
 /** `GET /admin/api/footprints/events`'s own query string for a status/title-substring pair - '' when neither narrows anything. */

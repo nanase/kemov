@@ -33,6 +33,19 @@ function milestone(milestoneId: number, subscriberCount: number): SubscriberMile
 
 let requests: string[];
 let wrapper: VueWrapper;
+// A request answered with a 500, and one never answered.
+let failing: RegExp | null;
+let hanging: RegExp | null;
+
+const VIDEO = {
+  videoId: 'vid1',
+  channelId: 'UCaaaaaaaaaaaaaaaaaaaaaa',
+  title: '歌枠',
+  publishedAt: '2026-09-01T00:00:00Z',
+  type: 'streaming',
+  availability: 'public',
+  hasOverride: false,
+};
 
 function answerFor(request: string): unknown {
   if (request.startsWith('GET /subscribers/milestones')) {
@@ -43,7 +56,7 @@ function answerFor(request: string): unknown {
   }
   if (request === 'GET /members') return { members: [] };
   if (request === 'GET /footprints/events') return { events: [] };
-  if (request.startsWith('GET /videos')) return { videos: [] };
+  if (request.startsWith('GET /videos')) return { videos: [VIDEO] };
   if (request === 'GET /video-overrides') return { videoOverrides: [] };
   if (request.startsWith('GET /revisions')) return { revisions: [] };
   if (request === 'GET /publications') return { publications: [] };
@@ -53,6 +66,8 @@ function answerFor(request: string): unknown {
 
 beforeEach(() => {
   requests = [];
+  failing = null;
+  hanging = null;
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>(async (input, init) => {
@@ -60,10 +75,14 @@ beforeEach(() => {
 
       requests.push(request);
 
-      return new Response(JSON.stringify(answerFor(request)), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
+      if (hanging?.test(request)) return new Promise<Response>(() => {});
+
+      const failed = failing?.test(request) ?? false;
+
+      return new Response(
+        JSON.stringify(failed ? { error: '読み込みに失敗しました', detail: 'down' } : answerFor(request)),
+        { status: failed ? 500 : 200, headers: { 'content-type': 'application/json' } },
+      );
     }),
   );
   vi.stubGlobal('confirm', () => true);
@@ -135,10 +154,12 @@ describe('登録者数の節目', () => {
 });
 
 describe('配信・動画', () => {
-  test('asks the worker for the list again in the order pressed', async () => {
+  beforeEach(async () => {
     wrapper = await mountPage(VideosPage);
     await flushPromises();
+  });
 
+  test('asks the worker for the list again in the order pressed', async () => {
     expect(heading('公開').attributes('aria-sort')).toBe('descending');
 
     await press('公開');
@@ -147,6 +168,52 @@ describe('配信・動画', () => {
     await press('タイトル');
     expect(requests).toContain('GET /videos?sort=title&dir=asc');
     expect(heading('タイトル').attributes('aria-sort')).toBe('ascending');
+  });
+
+  test('keeps the heading on the order shown when the new order cannot be read', async () => {
+    failing = /sort=title/;
+    await press('タイトル');
+
+    expect(requests).toContain('GET /videos?sort=title&dir=asc');
+    expect(heading('公開').attributes('aria-sort')).toBe('descending');
+    expect(heading('タイトル').attributes('aria-sort')).toBeUndefined();
+
+    // The next press starts from the order shown, not from the one that failed.
+    failing = null;
+    await press('タイトル');
+    expect(requests.filter((r) => r === 'GET /videos?sort=title&dir=asc')).toHaveLength(2);
+    expect(heading('タイトル').attributes('aria-sort')).toBe('ascending');
+  });
+
+  test('asks before a sort throws away an override not yet saved', async () => {
+    await wrapper.find('button[aria-label="タイトルの上書き"]').trigger('click');
+    await wrapper.find('input[aria-label="タイトルの上書き"]').setValue('別の題');
+
+    const asked = vi.fn(() => false);
+
+    vi.stubGlobal('confirm', asked);
+    await press('タイトル');
+
+    expect(asked).toHaveBeenCalledOnce();
+    expect(requests.some((r) => r.includes('sort='))).toBe(false);
+    expect((wrapper.find('input[aria-label="タイトルの上書き"]').element as HTMLInputElement).value).toBe('別の題');
+
+    vi.stubGlobal('confirm', () => true);
+    await press('タイトル');
+    expect(requests).toContain('GET /videos?sort=title&dir=asc');
+  });
+
+  test('does not sort while a save is on its way', async () => {
+    hanging = /^PUT /;
+    await wrapper.find('button[aria-label="タイトルの上書き"]').trigger('click');
+    await wrapper.find('input[aria-label="タイトルの上書き"]').setValue('別の題');
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '保存')!
+      .trigger('click');
+    await flushPromises();
+
+    expect(heading('タイトル').find('button').attributes('disabled')).toBeDefined();
   });
 });
 
@@ -160,5 +227,16 @@ describe('版の履歴', () => {
 
     await press('entity');
     expect(requests).toContain('GET /revisions?sort=entity&dir=desc');
+  });
+
+  test('keeps the heading on the order shown when the new order cannot be read', async () => {
+    wrapper = await mountPage(HistoryPage);
+    await flushPromises();
+
+    failing = /sort=entity/;
+    await press('entity');
+
+    expect(heading('日時 (JST)').attributes('aria-sort')).toBe('descending');
+    expect(heading('entity').attributes('aria-sort')).toBeUndefined();
   });
 });

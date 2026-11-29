@@ -1,4 +1,14 @@
-import { actionLabel, entityLabel, formatBytes, revisionsQuery, targetLabel } from '@/admin/lib/revisions';
+import {
+  actionLabel,
+  entityLabel,
+  formatBytes,
+  PUBLICATION_COLUMNS,
+  PUBLICATION_SORT,
+  revisionsQuery,
+  targetLabel,
+  type Publication,
+} from '@/admin/lib/revisions';
+import { sortRows } from '@/admin/lib/table-sort';
 
 describe('entityLabel and actionLabel and targetLabel', () => {
   test('label a known value', () => {
@@ -39,5 +49,47 @@ describe('formatBytes', () => {
     [1572864, '1.5 MB'],
   ])('formats %s as %s', (byteLength, expected) => {
     expect(formatBytes(byteLength)).toEqual(expected);
+  });
+});
+
+describe('revisionsQuery with a sort', () => {
+  const none = { entity: null, action: null, from: null, to: null };
+
+  test("leaves the sort out while it is the worker's own, newest first", () => {
+    expect(revisionsQuery(none, { key: 'createdAt', dir: 'desc' })).toEqual('');
+  });
+
+  test('names the sort and its direction otherwise, beside the filters', () => {
+    expect(revisionsQuery(none, { key: 'createdAt', dir: 'asc' })).toEqual('?sort=createdAt&dir=asc');
+    expect(revisionsQuery({ ...none, entity: 'channel' }, { key: 'entity', dir: 'desc' })).toEqual(
+      '?entity=channel&sort=entity&dir=desc',
+    );
+  });
+});
+
+describe('PUBLICATION_COLUMNS', () => {
+  const publication = (publicationId: number, fields: Partial<Publication> = {}): Publication => ({
+    publicationId,
+    target: 'footprints',
+    lastRevisionId: 1,
+    objectKey: 'footprints.json',
+    byteLength: 100,
+    publishedAt: `2026-09-1${publicationId}T00:00:00Z`,
+    ...fields,
+  });
+  const ids = (list: Publication[]): number[] => list.map((p) => p.publicationId);
+
+  test('starts newest first, as the worker answers', () => {
+    expect(ids(sortRows([publication(2), publication(1)], PUBLICATION_COLUMNS, PUBLICATION_SORT))).toEqual([2, 1]);
+  });
+
+  test('sorts the size as a number and the target by the order the targets are named in', () => {
+    const list = [
+      publication(1, { byteLength: 1000, target: 'subscriber_milestones' }),
+      publication(2, { byteLength: 999, target: 'footprints' }),
+    ];
+
+    expect(ids(sortRows(list, PUBLICATION_COLUMNS, { key: 'size', dir: 'asc' }))).toEqual([2, 1]);
+    expect(ids(sortRows(list, PUBLICATION_COLUMNS, { key: 'target', dir: 'asc' }))).toEqual([2, 1]);
   });
 });

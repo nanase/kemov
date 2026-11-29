@@ -11,6 +11,7 @@ import {
   AVAILABILITY_LABEL,
   emptyOverrideFields,
   fieldForSaveError,
+  overrideFieldsChanged,
   overridesNothing,
   toOverrideFormFields,
   TYPE_LABEL,
@@ -23,7 +24,8 @@ import {
   type VideoOverride,
   type VideoSortKey,
 } from '../lib/videos';
-import { nextSort } from '../lib/table-sort';
+import { EDITING_TEXT } from '../lib/editing';
+import { nextSort, type SortState } from '../lib/table-sort';
 import { showToast } from '../lib/toast';
 import { previewOpen } from '../lib/preview';
 
@@ -42,8 +44,11 @@ const overrideByVideoId = ref<Map<string, VideoOverride>>(new Map());
 const loading = ref(false);
 const loadError = ref<string | null>(null);
 const q = ref('');
-// The worker sorts (#322): it answers only the first page of the order asked for.
+// The worker sorts (#322): it answers only the first page of the order asked
+// for. The heading shows the sort of the rows on view, set when the answer
+// for a new sort is shown; `requestedSort` is the latest asked for.
 const sort = ref(VIDEO_SORT);
+let requestedSort = VIDEO_SORT;
 
 const selectedId = ref<string | null>(null);
 const detail = ref(false);
@@ -85,14 +90,15 @@ async function fetchOverrides(): Promise<Map<string, VideoOverride>> {
 // captures its own generation and only applies a response still on it.
 let loadRequestId = 0;
 
-async function load(): Promise<void> {
+async function load(order: SortState<VideoSortKey> = requestedSort): Promise<void> {
   loading.value = true;
   loadError.value = null;
+  requestedSort = order;
 
   const requestId = ++loadRequestId;
 
   try {
-    const body = await getJson<{ videos: CollectedVideo[] }>(`/videos${videosQuery(q.value, sort.value)}`);
+    const body = await getJson<{ videos: CollectedVideo[] }>(`/videos${videosQuery(q.value, order)}`);
 
     // Before videos.value changes, not after: that assignment is what fires
     // watch(selected, ...) below (selected depends on videos.value), and
@@ -106,6 +112,7 @@ async function load(): Promise<void> {
 
     overrideByVideoId.value = overrides;
     videos.value = body.videos;
+    sort.value = order;
 
     if (selectedId.value === null && videos.value.length > 0) {
       selectedId.value = videos.value[0]!.videoId;
@@ -116,6 +123,7 @@ async function load(): Promise<void> {
   } catch (error) {
     if (requestId !== loadRequestId) return;
 
+    requestedSort = sort.value;
     loadError.value = error instanceof AdminApiError ? error.message : String(error);
   } finally {
     if (requestId === loadRequestId) loading.value = false;
@@ -190,15 +198,21 @@ let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
 watch(q, () => {
   if (searchTimer !== null) clearTimeout(searchTimer);
-  searchTimer = setTimeout(load, 300);
+  searchTimer = setTimeout(() => load(), 300);
 });
 
+// Reading the list again puts the open video's saved override back into the
+// panel, whether or not the video is on the page that comes back.
 function sortBy(key: VideoSortKey): void {
-  sort.value = nextSort(sort.value, key);
-  void load();
+  if (saving.value) return;
+  if (overrideFieldsChanged(fields.value, selectedOverride.value) && !window.confirm(EDITING_TEXT.confirmDiscard)) {
+    return;
+  }
+
+  void load(nextSort(requestedSort, key));
 }
 
-onMounted(load);
+onMounted(() => load());
 
 useCrumbDetail(() => (selected.value ? (selectedOverride.value?.title ?? selected.value.title) : null));
 
@@ -223,16 +237,16 @@ const VideoPreview = defineAsyncComponent(() => import('../components/previews/V
         <div v-if="loadError" class="empty-note">
           <b>読み込みに失敗しました</b>
           <div class="sub">{{ loadError }}</div>
-          <button class="btn quiet" type="button" :disabled="loading" @click="load">再読み込み</button>
+          <button class="btn quiet" type="button" :disabled="loading" @click="load()">再読み込み</button>
         </div>
         <table class="grid">
           <thead>
             <tr>
-              <SortHeader column="title" :sort="sort" @sort="sortBy">タイトル</SortHeader>
-              <SortHeader column="publishedAt" :sort="sort" @sort="sortBy">公開</SortHeader>
-              <SortHeader column="type" :sort="sort" @sort="sortBy">種別</SortHeader>
-              <SortHeader column="availability" :sort="sort" @sort="sortBy">公開状況</SortHeader>
-              <SortHeader column="override" :sort="sort" @sort="sortBy">上書き</SortHeader>
+              <SortHeader column="title" :current="sort" :disabled="saving" @sort="sortBy">タイトル</SortHeader>
+              <SortHeader column="publishedAt" :current="sort" :disabled="saving" @sort="sortBy">公開</SortHeader>
+              <SortHeader column="type" :current="sort" :disabled="saving" @sort="sortBy">種別</SortHeader>
+              <SortHeader column="availability" :current="sort" :disabled="saving" @sort="sortBy">公開状況</SortHeader>
+              <SortHeader column="override" :current="sort" :disabled="saving" @sort="sortBy">上書き</SortHeader>
             </tr>
           </thead>
           <tbody>
