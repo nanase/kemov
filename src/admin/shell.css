@@ -412,13 +412,12 @@ textarea {
   background: var(--k-surface);
 }
 
-/* A date the toolbar narrows by, named beside its field (#319): a date field has no placeholder to name it. */
-.toolbar .date-filter {
+/* Two dates the toolbar narrows by, as a range (#319): a date field has no placeholder to name it. */
+.toolbar .date-range {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   color: var(--k-text-2);
-  font-size: var(--a-small);
 }
 
 .seg {

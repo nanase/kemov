@@ -251,41 +251,52 @@ describe('メンバー', () => {
     expect(showPicker).toHaveBeenCalledOnce();
   });
 
-  test('says 活動中 beside 活動終了 while it is empty, and describes the field with it', async () => {
+  test('says 活動中 in the label of 活動終了 while it is empty, and saves the empty field as null', async () => {
     await open();
 
-    expect(wrapper!.get('#f-end-note').text()).toBe('活動中');
-    expect(input('#f-end').getAttribute('aria-describedby')).toBe('f-end-note');
+    const label = () => wrapper!.get('label[for="f-end"]').text();
+
+    expect(label()).toBe('活動終了活動中');
 
     await wrapper!.get('#f-end').setValue('2025-03-31');
 
-    expect(wrapper!.find('#f-end-note').exists()).toBe(false);
-    expect(input('#f-end').hasAttribute('aria-describedby')).toBe(false);
+    expect(label()).toBe('活動終了');
 
     await wrapper!.get('#f-end').setValue('');
 
-    expect(wrapper!.get('#f-end-note').text()).toBe('活動中');
+    expect(label()).toBe('活動終了活動中');
+
+    await wrapper!
+      .findAll('.inspector-foot button')
+      .find((b) => b.text() === '保存')!
+      .trigger('click');
+    await flushPromises();
+
+    const put = fakeFetch.mock.calls.find(([, init]) => init?.method === 'PUT');
+
+    expect(JSON.parse(String(put![1]!.body))).toMatchObject({ activityEndDate: null });
   });
 });
 
 describe('版の履歴', () => {
-  test('from and to are date fields, named beside them, that narrow the list', async () => {
+  test('開始日 and 終了日 are date fields, shown as a range, that narrow the list', async () => {
     answers = { 'GET /revisions': { revisions: [] }, 'GET /publications': { publications: [] } };
     wrapper = await mountPage(HistoryPage);
     await flushPromises();
 
-    const [from, to] = wrapper.findAll<HTMLInputElement>('.toolbar .date-filter input');
+    const from = wrapper.get<HTMLInputElement>('.toolbar input[aria-label="開始日"]');
+    const to = wrapper.get<HTMLInputElement>('.toolbar input[aria-label="終了日"]');
 
-    expect(from!.element.type).toBe('date');
-    expect(to!.element.type).toBe('date');
-    expect(wrapper.findAll('.toolbar .date-filter').map((l) => l.text())).toEqual(['from', 'to']);
+    expect(from.element.type).toBe('date');
+    expect(to.element.type).toBe('date');
+    expect(wrapper.get('.toolbar .date-range').text()).toBe('〜');
 
-    await from!.trigger('click');
+    await from.trigger('click');
 
     expect(showPicker).toHaveBeenCalledOnce();
 
-    await from!.setValue('2026-11-01');
-    await to!.setValue('2026-11-29');
+    await from.setValue('2026-11-01');
+    await to.setValue('2026-11-29');
     await flushPromises();
 
     expect(requests).toContain('GET /revisions?from=2026-11-01&to=2026-11-29');

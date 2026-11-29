@@ -149,8 +149,11 @@ useCrumbDetail(() => (selectedId.value === null ? null : `版 #${selectedId.valu
           <option value="">すべての action</option>
           <option v-for="a in ACTIONS" :key="a" :value="a">{{ actionLabel(a) }}</option>
         </select>
-        <label class="date-filter">from <DateField v-model="fromFilter" class="btn" /></label>
-        <label class="date-filter">to <DateField v-model="toFilter" class="btn" /></label>
+        <span class="date-range">
+          <DateField v-model="fromFilter" class="btn" aria-label="開始日" />
+          <span aria-hidden="true">〜</span>
+          <DateField v-model="toFilter" class="btn" aria-label="終了日" />
+        </span>
         <span class="grow"></span>
         <span class="sub num">{{ revisions.length }} 件</span>
       </div>
