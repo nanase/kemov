@@ -467,29 +467,29 @@ const previewEvent = computed(() => {
           </div>
         </div>
 
-        <div class="row2">
-          <div class="field">
-            <label for="m-count">登録者数</label>
-            <input
-              id="m-count"
-              v-model="fields.subscriberCount"
-              type="text"
-              inputmode="numeric"
-              :aria-invalid="invalid('subscriberCount')"
-              :aria-describedby="reasonIds('subscriberCount')"
-            />
-          </div>
-          <div class="field">
-            <label for="m-by">公表者</label>
-            <select
-              id="m-by"
-              v-model="fields.announcedBy"
-              :aria-invalid="invalid('announcedBy')"
-              :aria-describedby="reasonIds('announcedBy')"
-            >
-              <option v-for="a in ANNOUNCERS" :key="a.value" :value="a.value">{{ a.label }}</option>
-            </select>
-          </div>
+        <div class="field">
+          <label for="m-count">登録者数</label>
+          <input
+            id="m-count"
+            v-model="fields.subscriberCount"
+            type="text"
+            inputmode="numeric"
+            :aria-invalid="invalid('subscriberCount')"
+            :aria-describedby="reasonIds('subscriberCount')"
+          />
+        </div>
+
+        <!-- A field of its own rather than half of one beside 登録者数: its longest option, 「リスナー（チャンネルで確認）」, does not fit half (#318). -->
+        <div class="field">
+          <label for="m-by">公表者</label>
+          <select
+            id="m-by"
+            v-model="fields.announcedBy"
+            :aria-invalid="invalid('announcedBy')"
+            :aria-describedby="reasonIds('announcedBy')"
+          >
+            <option v-for="a in ANNOUNCERS" :key="a.value" :value="a.value">{{ a.label }}</option>
+          </select>
         </div>
 
         <div class="field">
