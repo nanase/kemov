@@ -141,6 +141,26 @@ describe('SubscriberMilestoneInspector.vue, read off the channel page', () => {
     expect(wrapper.get<HTMLSelectElement>('#m-prec').element.value).toBe('day');
   });
 
+  test('still gives the month back after a refetch that keeps the announcer chosen', async () => {
+    await open();
+    await wrapper.get('#m-by').setValue('channel_page');
+
+    // Another screen saves another field meanwhile, and this one's 保存 is refused for it.
+    row = milestone({ subscriberCount: 20000, version: 2 });
+    await wrapper
+      .findAll('.inspector-foot button')
+      .find((b) => b.text() === '保存')!
+      .trigger('click');
+    await flushPromises();
+
+    expect(wrapper.get<HTMLSelectElement>('#m-by').element.value).toBe('channel_page');
+    expect(wrapper.get<HTMLSelectElement>('#m-prec').element.value).toBe('day');
+
+    await wrapper.get('#m-by').setValue('listener');
+
+    expect(wrapper.get<HTMLSelectElement>('#m-prec').element.value).toBe('month');
+  });
+
   test('says no source is enough, and asks the worker nothing for it', async () => {
     await open();
     await wrapper.get('#m-by').setValue('channel_page');

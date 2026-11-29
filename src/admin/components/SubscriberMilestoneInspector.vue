@@ -148,9 +148,13 @@ watch(
 const fixedPrecision = computed(() => precisionFixedBy(fields.value.announcedBy));
 let precisionBeforeFixed: string | null = null;
 
-// Fields put in place whole - discarded, or read again - are not this
-// choice's to undo. Before the watch below, so that it runs first.
-watch(fields, () => (precisionBeforeFixed = null));
+// Fields put in place whole - discarded, or read again - that no longer hold
+// the announcer chosen here are not this choice's to undo. A read that keeps
+// it keeps what choosing another announcer gives back. Before the watch
+// below, so that it runs first.
+watch(fields, () => {
+  if (fixedPrecision.value === null) precisionBeforeFixed = null;
+});
 
 watch(
   () => [fixedPrecision.value, fields.value.datePrecision] as const,
