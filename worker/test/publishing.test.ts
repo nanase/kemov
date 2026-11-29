@@ -1063,6 +1063,33 @@ describe('publishChanges (#321)', () => {
     expect(await publishedJson()).toEqual({ events: [first, second], milestones: [9] });
   });
 
+  // The JSON was written with every change before the batch failed: it is
+  // built again from what was recorded, so no change of the batch stays in it.
+  test('builds the JSON again without any of the changes when the batch fails, and still throws', async () => {
+    const live = await insertEvent('一');
+    const first = await insertEvent('二');
+    const second = await insertEvent('三');
+    const failingBatch = withBatch((() => Promise.reject(new Error('D1 is down'))) as D1Database['batch']);
+
+    await publishChange(env, TARGET, publishOf(live), [], NOW);
+
+    await expect(
+      publishChanges(
+        failingBatch,
+        TARGET,
+        [
+          { change: publishOf(first), rowStatements: [renameStatement(first, '後')] },
+          { change: publishOf(second), rowStatements: [] },
+        ],
+        NOW,
+      ),
+    ).rejects.toThrow('D1 is down');
+    expect(await publishedEvents()).toEqual([live]);
+    expect((await revisions()).map((r) => Number(r.entity_key))).toEqual([live]);
+    expect(await titleOf(first)).toEqual('二');
+    expect(await isBehind(env, TARGET.target)).toBe(false);
+  });
+
   test('records nothing when the JSON cannot be written', async () => {
     const first = await insertEvent('一');
 
