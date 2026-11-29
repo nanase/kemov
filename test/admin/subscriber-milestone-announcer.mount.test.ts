@@ -186,6 +186,35 @@ describe('SubscriberMilestoneInspector.vue, read off the channel page', () => {
     expect(wrapper.get<HTMLSelectElement>('#m-prec').element.value).toBe('day');
   });
 
+  // #319: holding the date to the day changes the date as choosing the day would.
+  test('empties a month as the day is held to, and gives the month back with its date', async () => {
+    await open();
+
+    const date = () => wrapper.get<HTMLInputElement>('#m-date').element;
+
+    expect(date().value).toBe('2024-01');
+
+    await wrapper.get('#m-by').setValue('channel_page');
+
+    expect(date().type).toBe('date');
+    expect(date().value).toBe('');
+
+    await wrapper.get('#m-by').setValue('listener');
+
+    expect(date().type).toBe('month');
+    expect(date().value).toBe('2024-01');
+  });
+
+  test('keeps a day picked meanwhile, cut to its month, once another announcer is chosen again', async () => {
+    await open();
+    await wrapper.get('#m-by').setValue('channel_page');
+    await wrapper.get('#m-date').setValue('2024-02-15');
+    await wrapper.get('#m-by').setValue('listener');
+
+    expect(wrapper.get<HTMLSelectElement>('#m-prec').element.value).toBe('month');
+    expect(wrapper.get<HTMLInputElement>('#m-date').element.value).toBe('2024-02');
+  });
+
   test('says no source is enough, and asks the worker nothing for it', async () => {
     await open();
     await wrapper.get('#m-by').setValue('channel_page');
