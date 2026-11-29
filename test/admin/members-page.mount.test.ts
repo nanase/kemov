@@ -936,4 +936,120 @@ describe('MembersPage.vue’s list 保存, once the screen is left and opened ag
     expect(wrapper.get('.toolbar').text()).not.toContain('未保存');
     expect(row(ADDED.name).text()).not.toContain('未保存');
   });
+
+  // The list's 保存 holds every screen until it is answered, so nothing is added meanwhile; what the
+  // screens already left would do is read the list once more each.
+  test('once answered, only the screen open now reads the list, not the ones left before it', async () => {
+    await moveARow();
+    held = 'PUT /members';
+    await button('.toolbar', '保存').trigger('click');
+    await flushPromises();
+    await router.push('/elsewhere');
+    held = '';
+    await router.push('/');
+    await flushPromises();
+    await router.push('/elsewhere');
+    await router.push('/');
+    await flushPromises();
+
+    const before = requests.length;
+
+    release();
+    await flushPromises();
+
+    expect(requests.slice(before)).toEqual(['GET /members']);
+    expect(wrapper.get('.toolbar').text()).not.toContain('未保存');
+  });
+});
+
+/**
+ * Each way a request answered after its screen was left would reach the shared draft (#323):
+ * through `replaceSaved`, by what a save or a 削除 sent, by a 404 taking the member out, or by
+ * the read of the list that follows any of them. The screen opened again has added a member
+ * meanwhile, and the server now has that member too, so a left screen that reconciled the draft
+ * with its own late read would take the unsaved row away.
+ */
+const LEFT = [
+  {
+    name: 'a read of the list',
+    request: 'GET /members',
+    press: () => button('.toolbar', '再読み込み').trigger('click'),
+  },
+  {
+    name: 'a row’s 保存',
+    request: `PUT /members/${FIRST.channelId}`,
+    press: async () => {
+      await wrapper.get('#f-name').setValue(TYPED);
+      await wrapper.get('.inspector-foot button.primary').trigger('click');
+    },
+  },
+  {
+    name: 'a 削除',
+    request: `DELETE /members/${FIRST.channelId}`,
+    press: async () => {
+      await button('.inspector-foot', '削除').trigger('click');
+      await button('.inspector-foot', '削除を確定').trigger('click');
+    },
+  },
+  {
+    name: 'a row’s 保存 refused with a 404',
+    request: `PUT /members/${FIRST.channelId}`,
+    gone: true,
+    press: async () => {
+      await wrapper.get('#f-name').setValue(TYPED);
+      await wrapper.get('.inspector-foot button.primary').trigger('click');
+    },
+  },
+  {
+    name: 'a 削除 refused with a 404',
+    request: `DELETE /members/${FIRST.channelId}`,
+    gone: true,
+    press: async () => {
+      await button('.inspector-foot', '削除').trigger('click');
+      await button('.inspector-foot', '削除を確定').trigger('click');
+    },
+  },
+];
+
+describe.each(LEFT)('MembersPage.vue when $name is answered after the screen was left', (left) => {
+  let router: Router;
+
+  beforeEach(async () => {
+    wrapper.unmount();
+    wrapper = await mountPage(MembersPage, {
+      routes: [{ path: '/elsewhere', component: { render: () => null } }],
+      setUp: (r) => (router = r),
+    });
+    await flushPromises();
+  });
+
+  test('the draft the screen opened again holds is left as it is, and the left screen reads nothing', async () => {
+    if (left.gone) answers[left.request] = { status: 404, body: { error: 'このメンバーが見つかりません' } };
+
+    held = left.request;
+    await left.press();
+    await flushPromises();
+
+    expect(requests.at(-1)).toBe(left.request);
+
+    await router.push('/elsewhere');
+
+    // The screen opened again reads the list at once, and adds a member to it.
+    held = '';
+    await router.push('/');
+    await flushPromises();
+    await addToTheList();
+
+    const draftBefore = JSON.stringify(draft);
+    const before = requests.length;
+
+    // Somebody else has saved that member by the time the left screen's request is answered.
+    serverMembers = [FIRST, SECOND, THIRD, member(ADDED.channelId, ADDED.name, 3)];
+    release();
+    await flushPromises();
+
+    expect(requests.slice(before)).toEqual([]);
+    expect(JSON.stringify(draft)).toBe(draftBefore);
+    expect(row(ADDED.name).text()).toContain('未保存');
+  });
 });

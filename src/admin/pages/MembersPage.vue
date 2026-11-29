@@ -234,6 +234,14 @@ watch(selected, (member, previous) => {
 const loadGate = createRequestGate();
 
 /**
+ * The screen has been left (#323). A request it sent can still be answered
+ * after that, and `draft` is shared with the screen opened next: a screen
+ * already left neither reconciles the draft with what it read or sent nor
+ * reads the list again. The screen open now does both for itself.
+ */
+let left = false;
+
+/**
  * The one place the saved list is replaced: by a read of it, and - just before
  * that read - by what a save or a 削除 the server took has made of it (#323),
  * so that a read that fails still leaves the list and the edit panel at what
@@ -241,6 +249,8 @@ const loadGate = createRequestGate();
  * one shown. Either way the draft is reconciled with it here.
  */
 function replaceSaved(members: Member[]): void {
+  if (left) return;
+
   saved.value = members;
 
   // Unsaved changes survive a reload: the order is reconciled with whoever
@@ -266,6 +276,8 @@ function replaceSaved(members: Member[]): void {
 }
 
 async function load(): Promise<void> {
+  if (left) return;
+
   const ticket = loadGate.start();
 
   loading.value = true;
@@ -637,7 +649,10 @@ onMounted(() => {
   });
 });
 
-onBeforeUnmount(() => stopWarning());
+onBeforeUnmount(() => {
+  left = true;
+  stopWarning();
+});
 
 useCrumbDetail(() => (newForm.value ? MEMBER_TEXT.addHeading : activeFields.value ? activeName.value : null));
 
