@@ -937,6 +937,59 @@ describe('MembersPage.vue’s list 保存, once the screen is left and opened ag
     expect(row(ADDED.name).text()).not.toContain('未保存');
   });
 
+  // A read sent before the save is answered could be newer than what was sent, and would then be put
+  // back to it; reading only after the answer leaves nothing older to show over something newer.
+  test('the screen opened again reads the list only once the save is answered, and shows what it saved', async () => {
+    await addToTheList();
+    held = 'PUT /members';
+    await button('.toolbar', '保存').trigger('click');
+    await flushPromises();
+    await router.push('/elsewhere');
+    held = '';
+
+    const readsBefore = requests.filter((r) => r === 'GET /members').length;
+
+    await router.push('/');
+    await flushPromises();
+
+    expect(requests.filter((r) => r === 'GET /members')).toHaveLength(readsBefore);
+    expect(wrapper.find('table').exists()).toBe(false);
+
+    readFails = true;
+    release();
+    await flushPromises();
+
+    expect(requests.at(-1)).toBe('GET /members');
+    expect(order()).toEqual([FIRST.name, SECOND.name, THIRD.name, ADDED.name]);
+    expect(row(ADDED.name).text()).not.toContain('未保存');
+    expect(wrapper.get('.toolbar').text()).toContain('4 人');
+  });
+
+  // Reading would fail meanwhile, so a read sent at once would say so; the screen waits as if the list were being read.
+  test('the screen opened again looks as if the list were being read until the save is answered', async () => {
+    await addToTheList();
+    held = 'PUT /members';
+    await button('.toolbar', '保存').trigger('click');
+    await flushPromises();
+    await router.push('/elsewhere');
+    held = '';
+    readFails = true;
+    await router.push('/');
+    await flushPromises();
+
+    expect(wrapper.text()).not.toContain('読み込みに失敗しました');
+    expect(wrapper.get('.toolbar').text()).not.toContain('人');
+    expect(wrapper.find('table').exists()).toBe(false);
+    expect(button('.toolbar', '＋ メンバーを追加').element.disabled).toBe(true);
+
+    readFails = false;
+    serverMembers = [FIRST, SECOND, THIRD, member(ADDED.channelId, ADDED.name, 3)];
+    release();
+    await flushPromises();
+
+    expect(wrapper.get('.toolbar').text()).toContain('4 人');
+  });
+
   // The list's 保存 holds every screen until it is answered, so nothing is added meanwhile; what the
   // screens already left would do is read the list once more each.
   test('once answered, only the screen open now reads the list, not the ones left before it', async () => {

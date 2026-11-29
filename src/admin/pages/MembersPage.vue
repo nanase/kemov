@@ -63,10 +63,11 @@ const loading = ref(false);
 const loadError = ref<string | null>(null);
 
 /**
- * Whether the list has been read since the screen opened (#323). Until it
- * has, there is no list to count, add to or save - a read that failed is not
- * a list with nobody in it - so the count and the rows are not shown, and
- * 「＋ メンバーを追加」 and the toolbar's 保存 and 元に戻す are stopped.
+ * Whether the screen knows the list (#323): it has been read since the screen
+ * opened, or a list 保存 from before told what it saved (`replaceSaved` sets
+ * it). Until then there is no list to count, add to or save - a read that
+ * failed is not a list with nobody in it - so the count and the rows are not
+ * shown, and 「＋ メンバーを追加」 and the toolbar's 保存 and 元に戻す are stopped.
  */
 const listRead = ref(false);
 const selectedId = ref<string | null>(null);
@@ -252,6 +253,7 @@ function replaceSaved(members: Member[]): void {
   if (left) return;
 
   saved.value = members;
+  listRead.value = true;
 
   // Unsaved changes survive a reload: the order is reconciled with whoever
   // joined or left meanwhile rather than replaced by the saved one. A member
@@ -289,7 +291,6 @@ async function load(): Promise<void> {
     if (!loadGate.isCurrent(ticket)) return;
 
     replaceSaved(body.members);
-    listRead.value = true;
   } catch (error) {
     if (loadGate.isCurrent(ticket)) loadError.value = error instanceof AdminApiError ? error.message : String(error);
   } finally {
@@ -638,11 +639,19 @@ let stopWarning = (): void => {};
 
 onMounted(() => {
   stopWarning = warnWhileDraft(() => dirty.value);
-  void load();
 
-  // The list's 保存 from before this screen was left is still under way (#323):
-  // once it is answered, show what it saved and read the list again.
-  void listSave.value?.then((sent) => {
+  const pending = listSave.value;
+
+  if (pending === null) {
+    void load();
+    return;
+  }
+
+  // The list's 保存 from before this screen was left is still under way (#323).
+  // The list is read only once it is answered: a read sent now could be newer
+  // than what the save sent, and would then be put back to it. Meanwhile the
+  // screen looks as it does while the list is read - no count, no rows.
+  void pending.then((sent) => {
     if (sent !== null) replaceSaved(sent);
 
     return load();
