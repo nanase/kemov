@@ -729,11 +729,7 @@ export async function publishStreamsInBulk(env: Env, body: Record<string, unknow
       env,
       {
         target: GENET_STREAM_TARGET,
-        async gone(env, keys) {
-          const rows = await readStreams(env, keys);
-
-          return new Set(keys.filter((key) => !rows.has(key)));
-        },
+        read: readStreams,
         goneText: NO_STREAM_TEXT,
         notWrittenText: NOT_WRITTEN_TEXT,
       },

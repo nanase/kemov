@@ -15,10 +15,12 @@ export const BULK_PUBLISH_LIMIT = 100;
  *   nothing was sent for it
  * - `refused`: publishing's own check refused it, and nothing was written
  * - `failed`: it was let through, but something after that failed - another
- *   screen saved it meanwhile, or the public JSON could not be written
- * - `stopped`: it could not be gone on from - gone, or not what a save
- *   accepts any more, or the public JSON could not be written at all. The
- *   rows after it are not in the answer, and were not tried
+ *   screen saved or deleted it between the read and the write, or the public
+ *   JSON could not be brought up to date with it
+ * - `stopped`: it could not be gone on from - not there when the request
+ *   read it, or not what a save accepts any more, or the public JSON could
+ *   not be written at all. The rows after it are not in the answer, and were
+ *   not tried
  */
 export type BulkRowResult = 'published' | 'already_published' | 'refused' | 'failed' | 'stopped';
 
@@ -32,4 +34,9 @@ export interface BulkRowAnswer<K> {
 /** The answer: the rows the request got to, in the order they were sent. */
 export interface BulkPublishAnswer<K> {
   rows: BulkRowAnswer<K>[];
+  /**
+   * The rows were recorded, but the public JSON could not be brought up to
+   * date with them. The screen sends no more rows after it.
+   */
+  behind: boolean;
 }

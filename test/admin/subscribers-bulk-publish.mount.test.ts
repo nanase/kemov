@@ -50,6 +50,7 @@ function answerFor(request: string): unknown {
         { key: 1, result: 'published' },
         { key: 2, result: 'refused', error: SOURCES_PROBLEM },
       ],
+      behind: false,
     };
 
     return answer;

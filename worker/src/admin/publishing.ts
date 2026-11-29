@@ -693,7 +693,10 @@ export async function publishChanges(
   return {
     written: true,
     logged: answered,
-    publicationId: await settle(env, target, upToDate),
+    // The changes are recorded and the JSON has them: a `publication` row
+    // that could not be recorded leaves them waiting for 「本番に反映」 rather
+    // than failing a request whose rows went through.
+    publicationId: await settle(env, target, upToDate).catch(() => null),
     byteLength: upToDate.written.byteLength,
   };
 }

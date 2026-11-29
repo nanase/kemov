@@ -4,7 +4,7 @@ import { refusal, refuse } from '../lib/refusal';
 import { readSourceWhitelist, sourcesEnough } from '../lib/source-whitelist';
 import { formatTimestamp } from '../lib/time';
 import { heldToVersion, writtenAt, type HeldToVersion } from '../lib/edit-version';
-import { bulkResponse, publishInBulk, readBulkIds, type BulkStep } from './bulk-publish';
+import { bulkResponse, isPositiveId, publishInBulk, readBulkIds, type BulkStep } from './bulk-publish';
 import {
   newestRevisionOf,
   NO_EVENT_TEXT,
@@ -466,10 +466,6 @@ export async function publishEvent(
   return await saveAndPublish(env, existing, revisionBefore, held, fields, now);
 }
 
-function isEventId(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
-}
-
 /**
  * POST /admin/api/footprints/bulk-publish - まとめて公開 (#321): `{ ids }`,
  * the events ticked on the list in the order it shows them, each published
@@ -483,7 +479,7 @@ function isEventId(value: unknown): value is number {
  * event's own 「公開」 does (`republishMilestonesForEvents`).
  */
 export async function publishEventsInBulk(env: Env, body: Record<string, unknown>, now: Date): Promise<Response> {
-  const ids = readBulkIds(body, isEventId);
+  const ids = readBulkIds(body, isPositiveId);
 
   if ('error' in ids) return ids.error;
 
@@ -548,15 +544,11 @@ export async function publishEventsInBulk(env: Env, body: Record<string, unknown
     });
   }
 
-  const rows = await publishInBulk(
+  const answer = await publishInBulk(
     env,
     {
       target: footprintsTarget(whitelist),
-      async gone(env, keys) {
-        const rows = await readEvents(env, keys);
-
-        return new Set(keys.filter((key) => !rows.has(key)));
-      },
+      read: readEvents,
       goneText: NO_EVENT_TEXT,
       notWrittenText: NOT_WRITTEN_TEXT,
     },
@@ -566,11 +558,11 @@ export async function publishEventsInBulk(env: Env, body: Record<string, unknown
 
   // Recorded: the timeline may have moved on, even for a row whose revision
   // was not logged, since the rebuild takes in other requests' too.
-  if (rows.some((row) => row.result === 'published' || row.result === 'failed')) {
+  if (answer.rows.some((row) => row.result === 'published' || row.result === 'failed')) {
     await republishMilestonesForEvents(env, now);
   }
 
-  return bulkResponse(rows);
+  return bulkResponse(answer);
 }
 
 /**

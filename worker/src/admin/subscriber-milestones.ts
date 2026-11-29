@@ -419,6 +419,8 @@ export async function validatedSavedFields(
   });
   const fieldsRead = read.flatMap(([, fields]) => ('error' in fields ? [] : [fields]));
   const eventIds = [...new Set(fieldsRead.flatMap((fields) => (fields.eventId === null ? [] : [fields.eventId])))];
+  // Each list bound as one JSON parameter, as source-whitelist.ts's
+  // `ownVideoIdsOf` binds its ids: no `queryInChunks` needed for any length.
   const [channels, events] = await Promise.all([
     env.DB.prepare('SELECT channel_id FROM channel WHERE channel_id IN (SELECT value FROM json_each(?1))')
       .bind(JSON.stringify([...new Set(fieldsRead.map((fields) => fields.channelId))]))

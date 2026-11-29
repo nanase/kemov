@@ -15,10 +15,6 @@ import { publishChanges, type ChangeToPublish, type PublishTarget } from './publ
  * them as its own 「公開」 does, and hands this what it found; this writes
  * the public JSON once for all the rows let through (publishing.ts's
  * `publishChanges`) and says what became of each.
- *
- * Until then each row was its own `POST .../publish`, one after another, and
- * each wrote the JSON again: a few dozen rows took as many round trips to
- * the worker and as many writes to R2.
  */
 
 /**
@@ -41,6 +37,11 @@ export function readBulkIds<K>(
   return ids;
 }
 
+/** `readBulkIds`' `isKey` for a list whose ids are numbers: a whole number from 1 up. */
+export function isPositiveId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
 /**
  * What a list's module found for one row, in the order the rows were sent:
  * an answer already, or a change to publish. A `stopped` row is the last:
@@ -51,8 +52,8 @@ export type BulkStep<K> = BulkRowAnswer<K> | { key: K; publish: ChangeToPublish 
 /** What `publishInBulk` needs to say about the rows that `publishChanges` left out, and to write. */
 export interface BulkTarget<K> {
   target: PublishTarget;
-  /** The keys among `keys` whose rows are gone. */
-  gone(env: Env, keys: readonly K[]): Promise<Set<K>>;
+  /** The rows among `keys` that are still there, keyed by their key: the list's own read of several rows. */
+  read(env: Env, keys: readonly K[]): Promise<ReadonlyMap<K, unknown>>;
   /** The sentence for a row that is gone. */
   goneText: string;
   /** The sentence for a JSON that could not be written. */
@@ -70,17 +71,21 @@ export interface BulkTarget<K> {
  * between the read and the batch: `failed`, and the rest go on. So do the
  * rows recorded while the JSON could not be brought up to date with them:
  * they are published, but the public site may not have them yet, and the list
- * offers 「本番に反映」 (publishing.ts's `isBehind`).
+ * offers 「本番に反映」 (publishing.ts's `isBehind`). `behind` says so, and the
+ * screen sends no more rows after it.
+ *
+ * Once the batch has run, nothing here throws: the rows are recorded, and an
+ * error would leave the screen saying none of them were.
  */
 export async function publishInBulk<K>(
   env: Env,
   bulk: BulkTarget<K>,
   steps: readonly BulkStep<K>[],
   now: Date,
-): Promise<BulkRowAnswer<K>[]> {
+): Promise<BulkPublishAnswer<K>> {
   const toPublish = steps.flatMap((step) => ('publish' in step ? [step] : []));
 
-  if (toPublish.length === 0) return steps as BulkRowAnswer<K>[];
+  if (toPublish.length === 0) return { rows: steps as BulkRowAnswer<K>[], behind: false };
 
   const outcome = await publishChanges(
     env,
@@ -92,14 +97,17 @@ export async function publishInBulk<K>(
   if (!outcome.written && !outcome.recorded) {
     const firstIndex = steps.findIndex((step) => 'publish' in step);
 
-    return [
-      ...(steps.slice(0, firstIndex) as BulkRowAnswer<K>[]),
-      { key: steps[firstIndex]!.key, result: 'stopped', error: bulk.notWrittenText },
-    ];
+    return {
+      rows: [
+        ...(steps.slice(0, firstIndex) as BulkRowAnswer<K>[]),
+        { key: steps[firstIndex]!.key, result: 'stopped', error: bulk.notWrittenText },
+      ],
+      behind: false,
+    };
   }
 
   const notLogged = toPublish.filter((_, index) => outcome.logged[index]!.revisionId === null).map((s) => s.key);
-  const gone = notLogged.length === 0 ? new Set<K>() : await bulk.gone(env, notLogged);
+  const gone = await goneAmong(env, bulk, notLogged);
   const answers = new Map(
     toPublish.map((step, index): [K, BulkRowAnswer<K>] => {
       const { revisionId } = outcome.logged[index]!;
@@ -126,12 +134,26 @@ export async function publishInBulk<K>(
     }),
   );
 
-  return steps.map((step) => ('publish' in step ? answers.get(step.key)! : step));
+  return { rows: steps.map((step) => ('publish' in step ? answers.get(step.key)! : step)), behind: !outcome.written };
+}
+
+/**
+ * The keys among `keys` whose rows are gone. A read that fails counts none
+ * as gone: the row is then said to have changed, which it did either way.
+ */
+async function goneAmong<K>(env: Env, bulk: BulkTarget<K>, keys: readonly K[]): Promise<Set<K>> {
+  if (keys.length === 0) return new Set();
+
+  try {
+    const rows = await bulk.read(env, keys);
+
+    return new Set(keys.filter((key) => !rows.has(key)));
+  } catch {
+    return new Set();
+  }
 }
 
 /** The 200 a まとめて公開 answers. */
-export function bulkResponse<K>(rows: BulkRowAnswer<K>[]): Response {
-  const answer: BulkPublishAnswer<K> = { rows };
-
+export function bulkResponse<K>(answer: BulkPublishAnswer<K>): Response {
   return jsonResponse(answer);
 }

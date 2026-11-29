@@ -1507,6 +1507,23 @@ describe('publishMilestonesInBulk (#321)', () => {
     expect(await revisionRows()).toHaveLength(revisionsBefore);
   });
 
+  test('publishes the rows but fails them, and says the JSON is behind, when it cannot be brought up to date', async () => {
+    const first = await create();
+    const second = await create({ subscriberCount: 30000 });
+
+    const { answer } = await bulk([first, second], UNSETTLED);
+
+    expect(answer).toEqual({
+      rows: [
+        { key: first, result: 'failed', error: '本番の登録者数の節目への反映に失敗しました' },
+        { key: second, result: 'failed', error: '本番の登録者数の節目への反映に失敗しました' },
+      ],
+      behind: true,
+    });
+    expect(await readRow(first)).toMatchObject({ status: 'published' });
+    expect((await pending()).behind).toBe(true);
+  });
+
   test('answers without writing anything when no row is let through', async () => {
     const short = await create({ sources: [] });
     const counting = countingPuts();

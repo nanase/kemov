@@ -107,7 +107,7 @@ describe('publishAll (#321)', () => {
         if (result === 'stopped') break;
       }
 
-      return { rows };
+      return { rows, behind: false };
     };
 
     return { sent, send };
@@ -233,10 +233,46 @@ describe('publishAll (#321)', () => {
     expect(sent).toEqual([]);
   });
 
+  // The public JSON could not be brought up to date with a request's rows:
+  // nothing more is sent, as R2 is likely still failing.
+  test('sends no later request once an answer says the public JSON is behind', async () => {
+    const rows = Array.from({ length: BULK_PUBLISH_LIMIT + 1 }, (_, index) => milestone(index + 1, 'draft'));
+    const sent: number[][] = [];
+
+    const outcome = await publishAll(rows, keyOf, async (keys) => {
+      sent.push(keys);
+
+      return { rows: keys.map((key) => ({ key, result: 'failed' as const, error: '反映に失敗' })), behind: true };
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(outcome.skipped).toHaveLength(BULK_PUBLISH_LIMIT);
+    expect(outcomeSummary(outcome).untried).toBe(1);
+  });
+
+  test('does not count a row the answer names by a key that was not sent, and ends the run there', async () => {
+    const rows = Array.from({ length: BULK_PUBLISH_LIMIT + 1 }, (_, index) => milestone(index + 1, 'draft'));
+    const sent: number[][] = [];
+
+    const outcome = await publishAll(rows, keyOf, async (keys) => {
+      sent.push(keys);
+
+      return {
+        rows: keys.map((key) => ({ key: String(key) as unknown as number, result: 'published' as const })),
+        behind: false,
+      };
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(outcome.published).toBe(0);
+    expect(outcomeSummary(outcome).untried).toBe(BULK_PUBLISH_LIMIT + 1);
+  });
+
   // An answer that leaves rows out without a stop: those rows were not tried.
   test('ends the run at an answer that leaves rows out', async () => {
     const outcome = await publishAll([milestone(1, 'draft'), milestone(2, 'draft')], keyOf, async () => ({
       rows: [{ key: 1, result: 'published' }],
+      behind: false,
     }));
 
     expect(outcome.published).toBe(1);

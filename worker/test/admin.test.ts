@@ -475,6 +475,12 @@ describe('handleAdminRequest routing to footprints', () => {
     expect((await post('/admin/api/footprints/publish', {})).status).toEqual(200);
   });
 
+  test('routes POST /admin/api/footprints/bulk-publish (#321)', async () => {
+    expect((await post('/admin/api/footprints/bulk-publish', { ids: [1] })).status).toEqual(200);
+    expect((await post('/admin/api/footprints/bulk-publish', { ids: [] })).status).toEqual(400);
+    expect((await call('/admin/api/footprints/bulk-publish')).status).toEqual(405);
+  });
+
   test('routes GET /admin/api/drafts, and nothing at /admin/api/inbox', async () => {
     expect((await call('/admin/api/drafts')).status).toEqual(200);
     expect((await post('/admin/api/drafts', {})).status).toEqual(405);
@@ -895,6 +901,12 @@ describe('handleAdminRequest routing to genet', () => {
     expect((await call('/admin/api/genet/pending')).status).toEqual(200);
     expect((await post('/admin/api/genet/publish', {})).status).toEqual(200);
   });
+
+  test('routes POST /admin/api/genet/bulk-publish (#321)', async () => {
+    expect((await post('/admin/api/genet/bulk-publish', { ids: ['abcdefghijk'] })).status).toEqual(200);
+    expect((await post('/admin/api/genet/bulk-publish', { ids: [] })).status).toEqual(400);
+    expect((await call('/admin/api/genet/bulk-publish')).status).toEqual(405);
+  });
 });
 
 // What each route actually does is subscriber-milestones.test.ts and
@@ -990,5 +1002,11 @@ describe('handleAdminRequest routing to subscriber milestones', () => {
     expect((await call('/admin/api/subscribers/pending')).status).toEqual(200);
     expect((await post('/admin/api/subscribers/publish', {})).status).toEqual(200);
     expect((await call('/admin/api/subscribers/publish')).status).toEqual(405);
+  });
+
+  test('routes POST /admin/api/subscribers/bulk-publish (#321)', async () => {
+    expect((await post('/admin/api/subscribers/bulk-publish', { ids: [1] })).status).toEqual(200);
+    expect((await post('/admin/api/subscribers/bulk-publish', { ids: [] })).status).toEqual(400);
+    expect((await call('/admin/api/subscribers/bulk-publish')).status).toEqual(405);
   });
 });

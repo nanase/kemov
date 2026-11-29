@@ -4,8 +4,7 @@
  * one request to the list's own `POST .../bulk-publish` (#321). The worker
  * publishes each row as it is saved, with the check and the `publish`
  * revision its edit panel's own 「公開」 gives it, and writes the public JSON
- * once for all of them. Until #321 each row was its own 「公開」, one after
- * another, and each wrote the JSON again.
+ * once for all of them.
  */
 
 import { BULK_PUBLISH_LIMIT, type BulkPublishAnswer } from './bulk-publish-answer';
@@ -115,7 +114,8 @@ export function tickedRows<T extends BulkRow, K>(
  * skipped and the run goes on. A row it stopped at - gone, or the public
  * JSON not written at all - ends the run there, and so does a request that
  * failed as a whole (the network, a 5xx): its first row is the one stopped
- * at. The rows after it are not tried.
+ * at. The rows after it are not tried. Nor are the rows of later requests
+ * once one answers that the public JSON is `behind` its rows.
  * `onProgress` is told how many rows have been answered, stopped row aside,
  * after each request. `abandoned` is asked before each request: once it says
  * so - the page was left - no more is sent, and the rows count as untried.
@@ -149,23 +149,25 @@ export async function publishAll<T, K>(
     }
 
     const byKey = new Map(chunk.map((row) => [keyOf(row), row] as const));
+    let answered = 0;
 
-    // A row the answer leaves out was not tried.
-    answer.rows.forEach(({ key, result, error }) => {
+    // A row the answer leaves out, or names by a key that was not sent, was not tried.
+    for (const { key, result, error } of answer.rows) {
       const row = byKey.get(key);
       const reason = error ?? '';
 
-      if (row === undefined) return;
+      if (row === undefined) continue;
 
+      answered++;
       if (result === 'published') outcome.published++;
       else if (result === 'already_published') outcome.alreadyPublished++;
       else if (result === 'stopped') outcome.stopped = { row, reason };
       else outcome.skipped.push({ row, reason });
-    });
+    }
 
     onProgress?.(outcome.published + outcome.alreadyPublished + outcome.skipped.length);
 
-    if (outcome.stopped !== null || answer.rows.length < chunk.length) break;
+    if (outcome.stopped !== null || answer.behind || answered < chunk.length) break;
   }
 
   return outcome;

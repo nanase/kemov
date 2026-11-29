@@ -12,8 +12,8 @@ import {
   youtubeVideoIdOf,
 } from '../lib/source-whitelist';
 import { formatTimestamp } from '../lib/time';
-import { bulkResponse, publishInBulk, readBulkIds, type BulkStep } from './bulk-publish';
 import { heldToVersion, writtenAt, type HeldToVersion } from '../lib/edit-version';
+import { bulkResponse, isPositiveId, publishInBulk, readBulkIds, type BulkStep } from './bulk-publish';
 import {
   isBehind,
   latestRevisions,
@@ -590,10 +590,6 @@ export async function publishMilestone(
   return await saveAndPublish(env, existing, revisionBefore, held, fields, now);
 }
 
-function isMilestoneId(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
-}
-
 /**
  * POST /admin/api/subscribers/bulk-publish - まとめて公開 (#321). The body is
  * `{ ids }`, the milestones ticked on the list in the order it shows them,
@@ -614,7 +610,7 @@ function isMilestoneId(value: unknown): value is number {
  * `saveAndPublish` writes one (`leftAs`).
  */
 export async function publishMilestonesInBulk(env: Env, body: Record<string, unknown>, now: Date): Promise<Response> {
-  const ids = readBulkIds(body, isMilestoneId);
+  const ids = readBulkIds(body, isPositiveId);
 
   if ('error' in ids) return ids.error;
 
@@ -703,11 +699,7 @@ export async function publishMilestonesInBulk(env: Env, body: Record<string, unk
       env,
       {
         target: MILESTONES_TARGET,
-        async gone(env, keys) {
-          const rows = await readMilestones(env, keys);
-
-          return new Set(keys.filter((key) => !rows.has(key)));
-        },
+        read: readMilestones,
         goneText: NO_MILESTONE_TEXT,
         notWrittenText: NOT_WRITTEN_TEXT,
       },

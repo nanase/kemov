@@ -376,9 +376,8 @@ async function created(eventId: number): Promise<void> {
 /**
  * まとめて公開: the ticked drafts in one request, each published with the
  * fields it has saved by then (lib/bulk-publish.ts), as SubscribersPage.vue
- * does. The list is read again afterwards, which puts
- * the open panel's saved fields back, so its unsaved changes are asked
- * about first.
+ * does. The list is read again afterwards, which puts the open panel's
+ * saved fields back, so its unsaved changes are asked about first.
  */
 async function publishTicked(): Promise<void> {
   const targets = bulkTargets.value;
