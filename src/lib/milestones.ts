@@ -59,15 +59,15 @@ export const MILESTONE_MINOR = `細かい${MILESTONE_WORD}`;
 /** What the key calls the point a line comes up from nobody at (#239). */
 export const MILESTONE_START = '活動開始';
 
+/** Who the public site can say announced a milestone. */
+export type ShownAnnouncer = Exclude<MilestoneAnnouncer, 'channel_page'>;
+
 /** Who announced it, as the card and the point's name say it. */
 export const ANNOUNCER_LABELS: Readonly<Record<ShownAnnouncer, string>> = {
   member: '本人の公表',
   official: '公式の公表',
   listener: 'リスナーの投稿',
 };
-
-/** Who the public site can say announced a milestone. */
-export type ShownAnnouncer = Exclude<MilestoneAnnouncer, 'channel_page'>;
 
 /**
  * Who the public site says announced a milestone - its label, its mark and

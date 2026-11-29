@@ -31,6 +31,11 @@ export function precisionFixedBy(announcedBy: string): 'day' | null {
   return announcedBy === 'channel_page' ? 'day' : null;
 }
 
+/** Whether a milestone `announcedBy` announced is published without its source URLs, as the worker's `keepsSourcesPrivate` has it. */
+export function keepsSourcesPrivate(announcedBy: string): boolean {
+  return announcedBy === 'listener' || announcedBy === 'channel_page';
+}
+
 /** Whether a milestone `announcedBy` announced is published with no source at all (#318), as the worker's `judgeSources` has it. */
 export function needsNoSource(announcedBy: string): boolean {
   return announcedBy === 'channel_page';

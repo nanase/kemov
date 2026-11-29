@@ -157,12 +157,11 @@ function judgeSourcesAs(input: SourcesInput, whitelist: readonly string[], own: 
   });
 
   const enough =
-    input.announcedBy === 'channel_page'
-      ? true
-      : input.announcedBy === 'listener'
-        ? accepted.some(Boolean)
-        : marks.some((mark, index) => accepted[index] && mark.kind !== 'host') ||
-          hasTwoHosts(input.urls.filter((_, index) => accepted[index]));
+    input.announcedBy === 'channel_page' ||
+    (input.announcedBy === 'listener'
+      ? accepted.some(Boolean)
+      : marks.some((mark, index) => accepted[index] && mark.kind !== 'host') ||
+        hasTwoHosts(input.urls.filter((_, index) => accepted[index])));
 
   return { marks, enough };
 }

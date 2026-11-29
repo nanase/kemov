@@ -9,6 +9,7 @@ import {
   linkableEvents,
   milestonesQuery,
   milestoneTitle,
+  keepsSourcesPrivate,
   needsNoSource,
   precisionFixedBy,
   toFormFields,
@@ -48,6 +49,13 @@ describe('ANNOUNCERS', () => {
       ['official', null, false],
       ['listener', null, false],
       ['channel_page', 'day', true],
+    ]);
+  });
+
+  test('keeps the source URLs of a listener post and a count read off the channel page off the public site', () => {
+    expect(ANNOUNCERS.filter((a) => keepsSourcesPrivate(a.value)).map((a) => a.value)).toEqual([
+      'listener',
+      'channel_page',
     ]);
   });
 
