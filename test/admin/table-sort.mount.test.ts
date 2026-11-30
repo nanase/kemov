@@ -231,6 +231,34 @@ describe('配信・動画', () => {
     await titleInput().setValue(text);
   }
 
+  const button = (text: string) => wrapper.findAll('button').find((b) => b.text() === text)!;
+
+  async function searchFor(term: string): Promise<void> {
+    await wrapper.find('input[aria-label="タイトルで絞り込み"]').setValue(term);
+    await new Promise((go) => setTimeout(go, 350));
+    await flushPromises();
+  }
+
+  /** Fails a read of the list, so that 再読み込み shows. */
+  async function reloadShown(): Promise<void> {
+    failing = /^GET \/videos/;
+    await press('公開');
+    failing = null;
+  }
+
+  // Each read of the list that leaves the open video out of what comes back:
+  // the panel stays on it all the same (#322, #332).
+  const leftOut = Object.entries({
+    'a sort': () => press('タイトル'),
+    'a search': () => searchFor('雑'),
+    再読み込み: async () => {
+      await reloadShown();
+      page = [OTHER_VIDEO];
+      await button('再読み込み').trigger('click');
+      await flushPromises();
+    },
+  });
+
   test('keeps an override typed while the new order is read', async () => {
     holding = /sort=/;
     await press('公開');
@@ -241,9 +269,9 @@ describe('配信・動画', () => {
     expect(titleInput().element.value).toBe('並べ替えを待つ間に打った題');
   });
 
-  test('keeps the open video open when the new order leaves it off the page', async () => {
+  test.each(leftOut)('keeps the open video open when %s leaves it out of the list', async (_, readAgain) => {
     await typeTitle('打った題');
-    await press('タイトル');
+    await readAgain();
 
     expect(wrapper.findAll('tbody tr').map((tr) => tr.text())).toEqual([expect.stringContaining('雑談')]);
     expect(wrapper.find('.inspector-head h3').text()).toBe('歌枠');
@@ -317,16 +345,9 @@ describe('配信・動画', () => {
   };
 
   test.each([
-    ['a sort', () => press('公開')],
-    [
-      'a search',
-      async () => {
-        await wrapper.find('input[aria-label="タイトルで絞り込み"]').setValue('歌');
-        await new Promise((go) => setTimeout(go, 350));
-        await flushPromises();
-      },
-    ],
-    ['a sort that leaves the open video off the page', () => press('タイトル')],
+    ['a sort', () => press('公開')] as const,
+    ['a search', () => searchFor('歌')] as const,
+    ...leftOut.map(([name, readAgain]) => [`${name} that leaves the open video out`, readAgain] as const),
   ])('takes a field saved elsewhere and keeps the one typed into, after %s', async (_, readAgain) => {
     await memo().setValue('打ったメモ');
     savedElsewhere();
@@ -368,51 +389,14 @@ describe('配信・動画', () => {
     expect(memo().element.value).toBe('送った後に打ったメモ');
   });
 
-  test('takes what a save stored for an open video the sort left off the page', async () => {
-    await press('タイトル');
+  test.each(leftOut)('takes what a save stored for an open video %s left out of the list', async (_, readAgain) => {
+    await readAgain();
     await typeTitle(' 送った題 ');
-    await wrapper
-      .findAll('button')
-      .find((b) => b.text() === '保存')!
-      .trigger('click');
+    await button('保存').trigger('click');
     await flushPromises();
 
     expect(wrapper.find('.inspector-head h3').text()).toBe('送った題');
     expect(titleInput().element.value).toBe('送った題');
-  });
-
-  // Every way the panel's fields are set, by whether the open video is in the
-  // list read again: the rest are above. A search or 再読み込み that leaves it
-  // out opens the first row, as before #322.
-  test.each([
-    [
-      'a search',
-      async () => {
-        await wrapper.find('input[aria-label="タイトルで絞り込み"]').setValue('雑');
-        await new Promise((go) => setTimeout(go, 350));
-        await flushPromises();
-      },
-    ],
-    [
-      '再読み込み',
-      async () => {
-        failing = /sort=/;
-        await press('公開');
-        failing = null;
-        page = [OTHER_VIDEO];
-        await wrapper
-          .findAll('button')
-          .find((b) => b.text() === '再読み込み')!
-          .trigger('click');
-        await flushPromises();
-      },
-    ],
-  ])('opens the first row when %s leaves the open video out', async (_, readAgain) => {
-    await typeTitle('打った題');
-    await readAgain();
-
-    expect(wrapper.find('.inspector-head h3').text()).toBe('雑談');
-    expect(titleInput().exists()).toBe(false);
   });
 
   const withOverride = (): void => {
@@ -427,38 +411,42 @@ describe('配信・動画', () => {
       },
     ];
   };
-  const button = (text: string) => wrapper.findAll('button').find((b) => b.text() === text)!;
-
-  test.each([
+  // The override read for an open video in the list, and for one each read leaves out.
+  const readOverrideOf = [
     ['in the list', () => press('公開')],
-    ['the sort left off the page', () => press('タイトル')],
-  ])('empties the fields once the override is deleted, for an open video %s', async (_, readOverride) => {
-    withOverride();
-    await readOverride();
-    expect(titleInput().element.value).toBe('既存の題');
+    ...leftOut.map(([name, readAgain]) => [`${name} left out of the list`, readAgain] as const),
+  ] as const;
 
-    await button('上書きを削除').trigger('click');
-    await flushPromises();
+  test.each(readOverrideOf)(
+    'empties the fields once the override is deleted, for an open video %s',
+    async (_, readOverride) => {
+      withOverride();
+      await readOverride();
+      expect(titleInput().element.value).toBe('既存の題');
 
-    expect(requests).toContain('DELETE /video-overrides/vid1');
-    expect(wrapper.find('.inspector-head h3').text()).toBe('歌枠');
-    expect(titleInput().exists()).toBe(false);
-  });
+      await button('上書きを削除').trigger('click');
+      await flushPromises();
 
-  test.each([
-    ['in the list', () => press('公開')],
-    ['the sort left off the page', () => press('タイトル')],
-  ])('empties the fields once a save turns every override off, for an open video %s', async (_, readOverride) => {
-    withOverride();
-    await readOverride();
-    await wrapper.find('button[aria-label="タイトルの上書き"]').trigger('click');
-    await button('保存').trigger('click');
-    await flushPromises();
+      expect(requests).toContain('DELETE /video-overrides/vid1');
+      expect(wrapper.find('.inspector-head h3').text()).toBe('歌枠');
+      expect(titleInput().exists()).toBe(false);
+    },
+  );
 
-    expect(requests).toContain('DELETE /video-overrides/vid1');
-    expect(wrapper.find('.inspector-head h3').text()).toBe('歌枠');
-    expect(titleInput().exists()).toBe(false);
-  });
+  test.each(readOverrideOf)(
+    'empties the fields once a save turns every override off, for an open video %s',
+    async (_, readOverride) => {
+      withOverride();
+      await readOverride();
+      await wrapper.find('button[aria-label="タイトルの上書き"]').trigger('click');
+      await button('保存').trigger('click');
+      await flushPromises();
+
+      expect(requests).toContain('DELETE /video-overrides/vid1');
+      expect(wrapper.find('.inspector-head h3').text()).toBe('歌枠');
+      expect(titleInput().exists()).toBe(false);
+    },
+  );
 
   test('sets the fields from the saved override of another row pressed', async () => {
     overrides = [
@@ -479,7 +467,7 @@ describe('配信・動画', () => {
     expect(wrapper.find<HTMLTextAreaElement>('#f-memo').element.value).toBe('メモ');
   });
 
-  // A save or a delete on its way, and the panel opened on another video meanwhile.
+  // A save or a delete on its way, and what is pressed or read meanwhile.
   test('holds the row, the search and 再読み込み while a save is on its way', async () => {
     failing = /sort=/;
     await press('公開');
@@ -512,9 +500,12 @@ describe('配信・動画', () => {
         await button('保存').trigger('click');
       },
       /^PUT /,
+      '送った題',
     ],
-    ['a delete', () => button('上書きを削除').trigger('click'), /^DELETE /],
-  ])('leaves the video opened meanwhile as it is when %s fails', async (_, write, request) => {
+    ['a delete', () => button('上書きを削除').trigger('click'), /^DELETE /, '既存の題'],
+  ])('keeps the open video and why %s failed, when a search during it leaves the video out', async (...args) => {
+    const [, write, request, title] = args;
+
     overrides = [
       {
         videoId: 'vid1',
@@ -527,50 +518,34 @@ describe('配信・動画', () => {
       { videoId: 'vid2', title: 'B0', type: null, availability: null, memo: null, updatedAt: '2026-11-29T00:00:00Z' },
     ];
     await press('公開');
-    // A search typed just before the write reads the list while it is on its way, and opens vid2.
+    // A search typed just before the write reads the list while it is on its way, and leaves vid1 out.
     await wrapper.find('input[aria-label="タイトルで絞り込み"]').setValue('雑');
     holding = request;
     failing = request;
     await write();
     await new Promise((go) => setTimeout(go, 350));
     await flushPromises();
-    expect(wrapper.find('.inspector-head h3').text()).toBe('B0');
+    expect(wrapper.findAll('tbody tr').map((tr) => tr.text())).toEqual([expect.stringContaining('雑談')]);
+    expect(wrapper.find('.inspector-head h3').text()).toBe('既存の題');
 
     await release();
     failing = null;
-    expect(wrapper.find('.panel.flag').exists()).toBe(false);
-
-    // vid2's title saved on another screen comes in: its untouched field is not taken for typed into.
-    overrides = [
-      { videoId: 'vid2', title: 'B1', type: null, availability: null, memo: null, updatedAt: '2026-11-29T01:00:00Z' },
-    ];
-    await press('公開');
-    expect(titleInput().element.value).toBe('B1');
+    expect(wrapper.find('.panel.flag').exists()).toBe(true);
+    expect(titleInput().element.value).toBe(title);
   });
 
   // Every write on the panel, with a list read that started before it and
   // comes back while it is on its way, for the write going through and for
-  // it failing. The read keeps the open video, or opens another one.
+  // it failing. The read keeps the open video, in the list or out of it.
   describe('a list read that comes back while a write is on its way', () => {
-    const searchFor = async (term: string): Promise<void> => {
-      await wrapper.find('input[aria-label="タイトルで絞り込み"]').setValue(term);
-      await new Promise((go) => setTimeout(go, 350));
-      await flushPromises();
-    };
-    const reloadShown = async (): Promise<void> => {
-      failing = /^GET \/videos/;
-      await press('公開');
-      failing = null;
-    };
-
     const SAME = {
       sort: { prepare: async () => {}, start: () => press('公開') },
       search: { prepare: async () => {}, start: () => searchFor('歌') },
       再読み込み: { prepare: reloadShown, start: () => button('再読み込み').trigger('click') },
     };
-    const OTHER = {
-      search: { prepare: async () => {}, start: () => searchFor('雑') },
-      再読み込み: {
+    const LEFT_OUT = {
+      'search that leaves it out': { prepare: async () => {}, start: () => searchFor('雑') },
+      '再読み込み that leaves it out': {
         prepare: reloadShown,
         start: async () => {
           page = [OTHER_VIDEO];
@@ -645,21 +620,27 @@ describe('配信・動画', () => {
       failing = null;
     }
 
-    test.each(cases(SAME))('keeps the open video when %s comes back during a %s that %s', async (...args) => {
-      const [, , , read, write, ok] = args;
+    test.each(cases({ ...SAME, ...LEFT_OUT }))(
+      'keeps the open video when a %s comes back during a %s that %s',
+      async (...args) => {
+        const [, , , read, write, ok] = args;
 
-      await race(read, write, ok);
+        await race(read, write, ok);
 
-      if (ok) write.written();
-      else write.failed();
-    });
+        expect(wrapper.find('.inspector-head .num').text()).toBe('vid1');
+        expect(wrapper.find('.panel.flag').exists()).toBe(!ok);
+        if (ok) write.written();
+        else write.failed();
+      },
+    );
 
     // Another screen saves a field this panel did not touch while the write is
     // on its way, and the list read gives it to the panel. Once the write goes
     // through, that field takes what is stored, not what it was given.
     const SAME_AND_HELD = {
       ...SAME,
-      'sort that leaves it off the page': { prepare: async () => {}, start: () => press('タイトル') },
+      'sort that leaves it out': { prepare: async () => {}, start: () => press('タイトル') },
+      ...LEFT_OUT,
     };
     const STORED = {
       save: {
@@ -715,20 +696,6 @@ describe('配信・動画', () => {
         write.stored();
       },
     );
-
-    test.each(cases(OTHER))('leaves the video %s opens alone when a %s on the one before %s', async (...args) => {
-      const [, , , read, write, ok] = args;
-
-      await race(read, write, ok);
-
-      expect(wrapper.find('.inspector-head h3').text()).toBe('B0');
-      expect(wrapper.find('.panel.flag').exists()).toBe(false);
-
-      // vid2's title saved on another screen comes in: its untouched field is not taken for typed into.
-      overrides = [override('vid2', 'B1')];
-      await press('公開');
-      expect(titleInput().element.value).toBe('B1');
-    });
   });
 
   test('does not sort while a save is on its way', async () => {

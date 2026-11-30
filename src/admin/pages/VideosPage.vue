@@ -59,8 +59,8 @@ const saving = ref(false);
 const errorMessage = ref<string | null>(null);
 const errorField = ref<OverrideFieldKey | null>(null);
 
-// The open video when a sort left it off the page that came back: the panel
-// stays on it rather than moving to another video (#322).
+// The open video when a read of the list left it out of what came back: the
+// panel stays on it rather than moving to another video (#322, #332).
 const heldVideo = ref<CollectedVideo | null>(null);
 const selected = computed(
   () =>
@@ -114,8 +114,11 @@ async function fetchOverrides(): Promise<Map<string, VideoOverride>> {
 // captures its own generation and only applies a response still on it.
 let loadRequestId = 0;
 
-/** Reads the list. `keepSelected` keeps the open video open when it is not on the page that comes back. */
-async function load(order: SortState<VideoSortKey> = requestedSort, keepSelected = false): Promise<void> {
+/**
+ * Reads the list. The open video stays open when it is not in what comes
+ * back, whether a sort, a search, 再読み込み or a write read it (#322, #332).
+ */
+async function load(order: SortState<VideoSortKey> = requestedSort): Promise<void> {
   loading.value = true;
   loadError.value = null;
   requestedSort = order;
@@ -136,7 +139,7 @@ async function load(order: SortState<VideoSortKey> = requestedSort, keepSelected
     if (requestId !== loadRequestId) return;
 
     // Held before the list changes, so the panel never sees its video go.
-    if (keepSelected && selected.value !== null) heldVideo.value = selected.value;
+    if (selected.value !== null) heldVideo.value = selected.value;
 
     overrideByVideoId.value = overrides;
     videos.value = body.videos;
@@ -145,15 +148,9 @@ async function load(order: SortState<VideoSortKey> = requestedSort, keepSelected
     if (selectedId.value === null && videos.value.length > 0) {
       selectedId.value = videos.value[0]!.videoId;
     } else if (selectedId.value !== null && !videos.value.some((v) => v.videoId === selectedId.value)) {
-      if (!keepSelected || heldVideo.value?.videoId !== selectedId.value) {
-        heldVideo.value = null;
-        selectedId.value = videos.value.length > 0 ? videos.value[0]!.videoId : null;
-        detail.value = false;
-      } else {
-        // The held video is still the same object, so the watcher above does
-        // not run: its override was read again all the same.
-        setFields(heldVideo.value, heldVideo.value);
-      }
+      // The held video is still the same object, so the watcher above does
+      // not run: its override was read again all the same.
+      setFields(heldVideo.value, heldVideo.value);
     }
   } catch (error) {
     if (requestId !== loadRequestId) return;
@@ -222,9 +219,8 @@ async function save(): Promise<void> {
     }
 
     typedOnceWritten(overridesNothing(sent) ? null : sent, openedAt);
-    await load(requestedSort, true);
+    await load();
   } catch (error) {
-    // A search or 再読み込み can open another video while this is on its way.
     if (openedAt !== opened) return;
 
     if (error instanceof AdminApiError) {
@@ -248,7 +244,7 @@ async function removeOverride(): Promise<void> {
   try {
     await deleteJson(`/video-overrides/${encodeURIComponent(selectedId.value)}`);
     typedOnceWritten(null, openedAt);
-    await load(requestedSort, true);
+    await load();
     showToast('上書きを削除しました');
   } catch (error) {
     if (openedAt !== opened) return;
@@ -272,7 +268,7 @@ watch(q, () => {
 function sortBy(key: VideoSortKey): void {
   if (saving.value) return;
 
-  void load(nextSort(requestedSort, key), true);
+  void load(nextSort(requestedSort, key));
 }
 
 onMounted(() => load());
@@ -292,7 +288,7 @@ const VideoPreview = defineAsyncComponent(() => import('../components/previews/V
         <h2>配信・動画</h2>
         <HelpLink section="videos" />
         <span class="chip">収集した記録</span>
-        <!-- Held while a save is on its way, as あしあと holds its filters: the list read again could open another video. -->
+        <!-- Held while a save is on its way, as the headings are: its own read of the list would be dropped for the search's. -->
         <input
           v-model="q"
           type="text"
