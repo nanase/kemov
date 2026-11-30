@@ -148,9 +148,16 @@ async function load(order: SortState<VideoSortKey> = requestedSort): Promise<voi
     if (selectedId.value === null && videos.value.length > 0) {
       selectedId.value = videos.value[0]!.videoId;
     } else if (selectedId.value !== null && !videos.value.some((v) => v.videoId === selectedId.value)) {
-      // The held video is still the same object, so the watcher above does
-      // not run: its override was read again all the same.
-      setFields(heldVideo.value, heldVideo.value);
+      if (heldVideo.value?.videoId === selectedId.value) {
+        // The held video is still the same object, so the watcher above does
+        // not run: its override was read again all the same.
+        setFields(heldVideo.value, heldVideo.value);
+      } else {
+        // No video was open to hold: the first row opens.
+        heldVideo.value = null;
+        selectedId.value = videos.value.length > 0 ? videos.value[0]!.videoId : null;
+        detail.value = false;
+      }
     }
   } catch (error) {
     if (requestId !== loadRequestId) return;

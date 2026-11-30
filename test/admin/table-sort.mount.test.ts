@@ -259,6 +259,11 @@ describe('配信・動画', () => {
     },
   });
 
+  test('opens the first row when the screen opens', () => {
+    expect(wrapper.find('tbody tr').attributes('aria-selected')).toBe('true');
+    expect(wrapper.find('.inspector-head .num').text()).toBe('vid1');
+  });
+
   test('keeps an override typed while the new order is read', async () => {
     holding = /sort=/;
     await press('公開');
