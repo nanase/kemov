@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 
 import MemberAvatar from '@/parts/MemberAvatar.vue';
 
+import DateField from '../components/DateField.vue';
 import HelpLink from '../components/HelpLink.vue';
 import SplitHandle from '../components/SplitHandle.vue';
 import { AdminApiError, deleteJson, errorDetail, getJson, putJson } from '../lib/api';
@@ -598,8 +599,15 @@ function cancelRemove(): void {
   confirmingRemove.value = false;
 }
 
+/** 活動終了 as its date field sets it: an empty field is null, a member still active. */
+function setEndDate(value: string): void {
+  if (activeFields.value === null) return;
+
+  activeFields.value.activityEndDate = value || null;
+}
+
 /** A nullable text column: an empty box is null, not the empty string the server would refuse. */
-function setNullable(key: 'globalname' | 'twitter' | 'twitch' | 'activityEndDate', event: Event): void {
+function setNullable(key: 'globalname' | 'twitter' | 'twitch', event: Event): void {
   if (activeFields.value === null) return;
 
   activeFields.value[key] = (event.target as HTMLInputElement).value || null;
@@ -897,25 +905,24 @@ const MemberPreview = defineAsyncComponent(() => import('../components/previews/
           <div class="row2">
             <div class="field">
               <label for="f-start">活動開始</label>
-              <input
+              <DateField
                 id="f-start"
                 v-model="activeFields.activityStartDate"
-                type="text"
-                placeholder="YYYY-MM-DD"
                 :aria-invalid="errorField === 'activityStartDate'"
                 :aria-describedby="describedBy('activityStartDate')"
               />
             </div>
             <div class="field">
-              <label for="f-end">活動終了</label>
-              <input
+              <!-- 活動中 beside the label while the field is empty, which a date field cannot say inside itself as the text field's placeholder did (#319). -->
+              <label for="f-end"
+                >活動終了<span v-if="activeFields.activityEndDate === null" class="sub end-note">活動中</span></label
+              >
+              <DateField
                 id="f-end"
-                type="text"
-                :value="activeFields.activityEndDate ?? ''"
-                placeholder="活動中"
+                :model-value="activeFields.activityEndDate ?? ''"
                 :aria-invalid="errorField === 'activityEndDate'"
                 :aria-describedby="describedBy('activityEndDate')"
-                @input="setNullable('activityEndDate', $event)"
+                @update:model-value="setEndDate"
               />
             </div>
           </div>
@@ -1010,6 +1017,12 @@ const MemberPreview = defineAsyncComponent(() => import('../components/previews/
 </template>
 
 <style scoped>
+/* 活動中 beside 活動終了's label, in the label's line but not its weight (#319). */
+.end-note {
+  margin-left: 8px;
+  font-weight: 400;
+}
+
 .move {
   white-space: nowrap;
 }

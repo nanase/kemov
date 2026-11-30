@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
+import DateField from '../components/DateField.vue';
 import SortHeader from '../components/SortHeader.vue';
 import SplitHandle from '../components/SplitHandle.vue';
 import { AdminApiError, getJson } from '../lib/api';
@@ -57,7 +58,19 @@ const {
   sortBy: sortPublicationsBy,
 } = useTableSort(() => publications.value, PUBLICATION_COLUMNS, PUBLICATION_SORT);
 
+// A date is read a moment after it last changed (#319): typing a year into a
+// date field makes a whole date of each digit - 0002, 0020, 0202, 2026 - and
+// each would otherwise be asked for.
+const DATE_FILTER_DELAY_MS = 300;
+let dateFilterTimer: ReturnType<typeof setTimeout> | undefined;
+
+// A heading pressed while a date waits to be read sends that date with it:
+// `loadRevisions` reads the filters as they are, so the wait is ended rather
+// than left to send the date again. One request for both leaves no answer
+// for one without the other, and a refusal puts back the sort as it does
+// for any other (#322).
 function sortRevisionsBy(key: RevisionSortKey): void {
+  clearTimeout(dateFilterTimer);
   void loadRevisions(nextSort(requestedSort ?? REVISION_SORT, key));
 }
 
@@ -158,7 +171,16 @@ function formatValue(value: unknown): string {
   return String(value);
 }
 
-watch([entityFilter, actionFilter, fromFilter, toFilter], () => loadRevisions());
+// A filter keeps the sort asked for last (`requestedSort`, the default of
+// `loadRevisions`), so neither watch hands it anything.
+watch([entityFilter, actionFilter], () => loadRevisions());
+
+watch([fromFilter, toFilter], () => {
+  clearTimeout(dateFilterTimer);
+  dateFilterTimer = setTimeout(() => void loadRevisions(), DATE_FILTER_DELAY_MS);
+});
+
+onBeforeUnmount(() => clearTimeout(dateFilterTimer));
 
 onMounted(async () => {
   await loadRevisions();
@@ -181,8 +203,11 @@ useCrumbDetail(() => (selectedId.value === null ? null : `版 #${selectedId.valu
           <option value="">すべての action</option>
           <option v-for="a in ACTIONS" :key="a" :value="a">{{ actionLabel(a) }}</option>
         </select>
-        <input v-model="fromFilter" type="text" class="btn" placeholder="from (YYYY-MM-DD)" aria-label="from" />
-        <input v-model="toFilter" type="text" class="btn" placeholder="to (YYYY-MM-DD)" aria-label="to" />
+        <span class="date-range">
+          <DateField v-model="fromFilter" class="btn" aria-label="開始日" />
+          <span aria-hidden="true">〜</span>
+          <DateField v-model="toFilter" class="btn" aria-label="終了日" />
+        </span>
         <span class="grow"></span>
         <span class="sub num">{{ revisions.length }} 件</span>
       </div>

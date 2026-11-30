@@ -5,6 +5,7 @@ import { deleteJson, postJson, putJson } from '../lib/api';
 import { useCrumbDetail } from '../lib/crumb';
 import { EDITING_TEXT, fieldsAfterSave, removePath, sameFields, writeBody } from '../lib/editing';
 import type { FootprintsEvent, FootprintsMember } from '../lib/footprints';
+import { dateForPrecision } from '../lib/date-field';
 import { previewOpen } from '../lib/preview';
 import { refreshSidebarDrafts } from '../lib/sidebar-drafts';
 import {
@@ -45,6 +46,7 @@ import {
 import { showToast } from '../lib/toast';
 import { confirmDiscard, useUnsavedGuard } from '../lib/unsaved-guard';
 
+import DateField from './DateField.vue';
 import DeleteButton from './DeleteButton.vue';
 import SplitHandle from './SplitHandle.vue';
 
@@ -101,12 +103,13 @@ const clashes = ref<readonly (keyof MilestoneFormFields)[]>([]);
 /** What the last request sent, when it saved it (`sentFieldsSaved`): the read after it follows the row as the worker saved it (`fieldsAfterSave`). */
 let savedSent: MilestoneFormFields | null = null;
 /**
- * 日付の精度 as it was before an announcer that holds the date to the day
- * was chosen, given back when another one is chosen again (#318). It belongs
- * to the fields as typed: fields put in place whole forget it, but for a read
- * that keeps that announcer.
+ * 日付の精度 and 達成日 as they were before an announcer that holds the date
+ * to the day was chosen, given back when another one is chosen again (#318,
+ * #319): choosing the day empties a month, and choosing back would otherwise
+ * leave it empty. They belong to the fields as typed: fields put in place
+ * whole forget them, but for a read that keeps that announcer.
  */
-let precisionBeforeFixed: string | null = null;
+let beforeFixed: { precision: string; date: string } | null = null;
 
 /** Against the saved row, or a new milestone's blank fields: anything typed into a new one is unsaved. */
 const dirty = computed(() => !sameFields(fields.value, initialFields()));
@@ -117,7 +120,7 @@ useUnsavedGuard(
     // What was thrown away was typed over the row as shown, not over a save
     // the next read would answer (`savedSent`).
     savedSent = null;
-    precisionBeforeFixed = null;
+    beforeFixed = null;
     fields.value = initialFields();
   },
 );
@@ -133,7 +136,7 @@ watch(
   (after, before) => {
     if (after === null || before === null || after.milestoneId !== before.milestoneId) {
       savedSent = null;
-      precisionBeforeFixed = null;
+      beforeFixed = null;
       fields.value = initialFields();
       clashes.value = [];
 
@@ -149,33 +152,52 @@ watch(
   },
 );
 
-// Choosing an announcer that holds the date to the day sets it so, and the
-// month cannot then be chosen (the template disables it). Watched with the
-// precision too: a refetch can bring another screen's month in under the
-// announcer typed here. Choosing another announcer again gives back the
-// precision it had before, so that its date still fits it.
+// The precision an announcer holds the date to; the month cannot then be
+// chosen (the template disables it).
 const fixedPrecision = computed(() => precisionFixedBy(fields.value.announcedBy));
 
 // A read that no longer holds the announcer chosen here is not this choice's
 // to undo; one that keeps it keeps what choosing another announcer gives
 // back. Discarding and another row forget it where they put their fields in
-// place. Before the watch below, so that it runs first.
+// place.
 watch(fields, () => {
-  if (fixedPrecision.value === null) precisionBeforeFixed = null;
+  if (fixedPrecision.value === null) beforeFixed = null;
 });
 
+// A refetch can bring another screen's month in under the announcer typed
+// here. The precision is held to the day again, and the date beside it left
+// as it is, as a precision a refetch brings in always leaves it (#319).
 watch(
   () => [fixedPrecision.value, fields.value.datePrecision] as const,
-  ([fixed, precision], [fixedBefore]) => {
-    if (fixed !== null && precision !== fixed) {
-      if (fixedBefore === null) precisionBeforeFixed = precision;
-      fields.value.datePrecision = fixed;
-    } else if (fixed === null && fixedBefore !== null && precisionBeforeFixed !== null) {
-      fields.value.datePrecision = precisionBeforeFixed;
-      precisionBeforeFixed = null;
-    }
+  ([fixed, precision]) => {
+    if (fixed !== null && precision !== fixed) fields.value.datePrecision = fixed;
   },
 );
+
+/**
+ * 公表者 as chosen. One that holds the date to the day chooses the day as
+ * 日付の精度 would (`choosePrecision`); choosing another one again gives back
+ * the precision and the date it had before, unless the date was changed since.
+ */
+function chooseAnnouncer(announcedBy: string): void {
+  const fixedBefore = fixedPrecision.value;
+
+  fields.value.announcedBy = announcedBy;
+
+  const fixed = fixedPrecision.value;
+
+  if (fixed !== null && fields.value.datePrecision !== fixed) {
+    if (fixedBefore === null) beforeFixed = { precision: fields.value.datePrecision, date: fields.value.reachedDate };
+    choosePrecision(fixed);
+  } else if (fixed === null && fixedBefore !== null && beforeFixed !== null) {
+    const { precision, date } = beforeFixed;
+    const untouched = fields.value.reachedDate === dateForPrecision(date, fixedBefore);
+
+    beforeFixed = null;
+    choosePrecision(precision);
+    if (untouched) fields.value.reachedDate = date;
+  }
+}
 
 const milestoneId = computed(() => props.milestone?.milestoneId ?? null);
 const changedSincePublish = computed(
@@ -211,6 +233,16 @@ const unlistedEventId = computed(() => {
 
 function memberName(channelId: string): string {
   return props.members.find((m) => m.channelId === channelId)?.name ?? channelId;
+}
+
+/**
+ * 日付の精度 as chosen, with the date beside it made to fit it (#319,
+ * `dateForPrecision`). Only a choice made here changes the date: a precision
+ * a refetch brings in leaves a date that was typed as it is.
+ */
+function choosePrecision(precision: string): void {
+  fields.value.datePrecision = precision;
+  fields.value.reachedDate = dateForPrecision(fields.value.reachedDate, precision);
 }
 
 function invalid(field: keyof MilestoneFormFields): boolean {
@@ -456,11 +488,10 @@ const previewEvent = computed(() => {
         <div class="row2">
           <div class="field">
             <label for="m-date">達成日</label>
-            <input
+            <DateField
               id="m-date"
               v-model="fields.reachedDate"
-              type="text"
-              :placeholder="fields.datePrecision === 'month' ? 'YYYY-MM' : 'YYYY-MM-DD'"
+              :precision="fields.datePrecision"
               :aria-invalid="invalid('reachedDate')"
               :aria-describedby="reasonIds('reachedDate')"
             />
@@ -469,9 +500,10 @@ const previewEvent = computed(() => {
             <label for="m-prec">日付の精度</label>
             <select
               id="m-prec"
-              v-model="fields.datePrecision"
+              :value="fields.datePrecision"
               :aria-invalid="invalid('datePrecision')"
               :aria-describedby="reasonIds('datePrecision')"
+              @change="choosePrecision(($event.target as HTMLSelectElement).value)"
             >
               <option value="day">年月日</option>
               <option value="month" :disabled="fixedPrecision === 'day'">年月</option>
@@ -496,9 +528,10 @@ const previewEvent = computed(() => {
           <label for="m-by">公表者</label>
           <select
             id="m-by"
-            v-model="fields.announcedBy"
+            :value="fields.announcedBy"
             :aria-invalid="invalid('announcedBy')"
             :aria-describedby="reasonIds('announcedBy')"
+            @change="chooseAnnouncer(($event.target as HTMLSelectElement).value)"
           >
             <option v-for="a in ANNOUNCERS" :key="a.value" :value="a.value">{{ a.label }}</option>
           </select>
