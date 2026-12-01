@@ -83,12 +83,21 @@ function markTyped(key: OverrideFormKey): void {
   typed.add(key);
 }
 
-/** Sets the panel's fields for `video`, read again when it is `previous`. */
-function setFields(video: CollectedVideo | null, previous: CollectedVideo | null | undefined): void {
-  if (video?.videoId !== previous?.videoId) opened++;
-
+/** Clears why the last write failed: when the next write starts, or another video opens. */
+function clearError(): void {
   errorMessage.value = null;
   errorField.value = null;
+}
+
+/**
+ * Sets the panel's fields for `video`, read again when it is `previous`.
+ * A read again keeps why a write failed: it can come back after the failure (#333).
+ */
+function setFields(video: CollectedVideo | null, previous: CollectedVideo | null | undefined): void {
+  if (video?.videoId !== previous?.videoId) {
+    opened++;
+    clearError();
+  }
 
   const saved = savedOverrideFields(video === null ? null : (overrideByVideoId.value.get(video.videoId) ?? null));
 
@@ -207,8 +216,7 @@ async function save(): Promise<void> {
   if (selectedId.value === null) return;
 
   saving.value = true;
-  errorMessage.value = null;
-  errorField.value = null;
+  clearError();
 
   // What is sent: a field typed into after this stays typed into (`typedOnceWritten`).
   const sent = { ...fields.value };
@@ -245,6 +253,7 @@ async function removeOverride(): Promise<void> {
   if (selectedId.value === null) return;
 
   saving.value = true;
+  clearError();
 
   const openedAt = opened;
 
