@@ -701,6 +701,78 @@ describe('配信・動画', () => {
         write.stored();
       },
     );
+
+    // The write fails first, and the list read started before it comes back
+    // after: why it failed stays on the panel (#333).
+    const saveError = () => wrapper.findAll('.panel.flag h4').find((h) => h.text() === '保存できません');
+
+    /** As `race`, with the write let go and failing before the read comes back. */
+    async function failBeforeRead(
+      read: { prepare: () => Promise<void>; start: () => Promise<unknown> },
+      write: (typeof WRITES)[keyof typeof WRITES],
+    ): Promise<void> {
+      overrides = [override('vid1', '既存の題'), override('vid2', 'B0')];
+      await press('公開');
+      await read.prepare();
+      await write.edit();
+      holding = /^GET \/videos|^PUT |^DELETE /;
+      await read.start();
+      await write.go();
+      await flushPromises();
+      failing = write.request;
+      await release(write.request);
+      failing = null;
+      expect(saveError()).toBeDefined();
+      await release();
+    }
+
+    test.each(
+      Object.entries(SAME_AND_HELD).flatMap(([readName, read]) =>
+        Object.entries(WRITES).map(([writeName, write]) => [readName, writeName, read, write] as const),
+      ),
+    )('keeps why it failed when a %s comes back after a %s that failed', async (...args) => {
+      const [, , read, write] = args;
+
+      await failBeforeRead(read, write);
+
+      expect(wrapper.find('.inspector-head .num').text()).toBe('vid1');
+      expect(saveError()).toBeDefined();
+      write.failed();
+    });
+
+    test('lets go of why it failed once another row is pressed', async () => {
+      await failBeforeRead(SAME_AND_HELD['search that leaves it out'], WRITES.save);
+      await wrapper.find('tbody tr').trigger('click');
+
+      expect(wrapper.find('.inspector-head h3').text()).toBe('B0');
+      expect(saveError()).toBeUndefined();
+    });
+
+    test.each(['保存', '上書きを削除'])('lets go of why it failed once %s is pressed again', async (label) => {
+      await failBeforeRead(SAME.search, WRITES.save);
+      holding = /^PUT |^DELETE /;
+      await button(label).trigger('click');
+      await flushPromises();
+
+      expect(saveError()).toBeUndefined();
+
+      // The second write failing shows why again.
+      failing = /^PUT |^DELETE /;
+      await release();
+      failing = null;
+      expect(saveError()).toBeDefined();
+    });
+
+    // ← 一覧 goes back to the list on a narrow screen: the panel's video, and
+    // what was typed into it, stay as they are, and so does why it failed.
+    test('keeps why it failed when the same row is opened again from the list', async () => {
+      await failBeforeRead(SAME.search, WRITES.save);
+      await button('← 一覧').trigger('click');
+      await wrapper.find('tbody tr').trigger('click');
+
+      expect(saveError()).toBeDefined();
+      expect(titleInput().element.value).toBe('打った題');
+    });
   });
 
   test('does not sort while a save is on its way', async () => {
