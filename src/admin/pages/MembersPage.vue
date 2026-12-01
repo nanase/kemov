@@ -432,7 +432,7 @@ async function showAddedMemberError(channelId: string, message: string, refusedD
   selectedId.value = channelId;
   detail.value = true;
 
-  // Changing the selection clears the edit panel's error (`watch(selected)`
+  // Moving off a saved member clears the edit panel's error (`watch(selected)`
   // above), and that runs after this line: set the error once it has.
   await nextTick();
 

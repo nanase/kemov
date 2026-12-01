@@ -1174,7 +1174,7 @@ describe.each(REFUSED)('MembersPage.vue’s 保存できません once $name', (
     expectBanner();
   });
 
-  test('the write is not sent while the list is read, so no read started before it comes back after it', async () => {
+  test('the write is not sent while the list is read: no read is under way when it fails', async () => {
     await refused.prepare();
     held = 'GET /members';
     await button('.toolbar', '再読み込み').trigger('click');
@@ -1223,5 +1223,83 @@ describe('MembersPage.vue’s 削除 after a row’s 保存 was refused about a 
     expect(wrapper.get('.inspector-body').text()).toContain(REFUSED[2]!.message);
     expect(wrapper.get('#f-name').attributes('aria-invalid')).toBe('false');
     expect(wrapper.get('#f-name').attributes('aria-describedby')).toBeUndefined();
+  });
+});
+
+/** What clears 保存できません, after a row’s 保存 refused with a 500: an action of the user’s, never a read. */
+describe('MembersPage.vue’s 保存できません once a row’s 保存 was refused, against what clears it', () => {
+  const refused = REFUSED[1]!;
+
+  beforeEach(() => {
+    answers[refused.request] = refused.answer;
+  });
+
+  async function refuse(): Promise<void> {
+    await button('.inspector-foot', '保存').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.get('.inspector-body').text()).toContain(refused.message);
+  }
+
+  function bannerShown(): boolean {
+    return wrapper.get('.inspector-body').text().includes(refused.message);
+  }
+
+  test('another row clears it', async () => {
+    await refuse();
+    await row(SECOND.name).trigger('click');
+
+    expect(bannerShown()).toBe(false);
+  });
+
+  test('＋ メンバーを追加 clears it', async () => {
+    await refuse();
+    await button('.toolbar', '＋ メンバーを追加').trigger('click');
+
+    expect(bannerShown()).toBe(false);
+  });
+
+  test('元に戻す clears it', async () => {
+    await moveARow();
+    await refuse();
+    await button('.toolbar', '元に戻す').trigger('click');
+
+    expect(bannerShown()).toBe(false);
+  });
+
+  test('再読み込み clears it with what is typed, once the user says it may go', async () => {
+    await wrapper.get('#f-name').setValue(TYPED);
+    await refuse();
+    await button('.toolbar', '再読み込み').trigger('click');
+    await flushPromises();
+
+    expect(fakeConfirm).toHaveBeenCalledOnce();
+    expect(bannerShown()).toBe(false);
+  });
+
+  test('← 一覧 and the same row opened again keep it', async () => {
+    await refuse();
+    await button('.inspector-foot', '← 一覧').trigger('click');
+    await button('.toolbar', '再読み込み').trigger('click');
+    await flushPromises();
+    await row(FIRST.name).trigger('click');
+
+    expect(bannerShown()).toBe(true);
+  });
+});
+
+describe('MembersPage.vue’s 保存できません once the list’s 保存 was refused about an added member', () => {
+  test('a saved row clears it', async () => {
+    answers['PUT /members'] = REFUSED[3]!.answer;
+    await addToTheList();
+    await button('.toolbar', '保存').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.get('.inspector-body').text()).toContain(REFUSED[3]!.message);
+
+    await row(FIRST.name).trigger('click');
+
+    expect(wrapper.get('.inspector-body').text()).not.toContain(REFUSED[3]!.message);
+    expect(wrapper.get('#f-name').attributes('aria-invalid')).toBe('false');
   });
 });
