@@ -99,6 +99,13 @@ const locked = computed(() => loading.value || busy.value);
 const confirmingRemove = ref(false);
 const errorMessage = ref<string | null>(null);
 const errorField = ref<MemberFieldKey | null>(null);
+
+/** Clears why the last write failed: when the next write starts, or another member is shown. */
+function clearError(): void {
+  errorMessage.value = null;
+  errorField.value = null;
+}
+
 const listError = ref<string | null>(null);
 
 /**
@@ -214,8 +221,7 @@ function discardEdit(): void {
     fields.value = toFormFields(selected.value);
   }
 
-  errorMessage.value = null;
-  errorField.value = null;
+  clearError();
 }
 
 useUnsavedGuard(() => editDirty.value, discardEdit);
@@ -227,9 +233,11 @@ useUnsavedGuard(() => editDirty.value, discardEdit);
 // are the user's own typing and `discardEdit`, which they confirmed.
 watch(selected, (member, previous) => {
   fields.value = fieldsOnReload(fields.value, previous, member);
-  errorMessage.value = null;
-  errorField.value = null;
   confirmingRemove.value = false;
+
+  // Why a write failed stays over a read of the same member (#335): it is
+  // cleared when the next write starts, or when another member is shown.
+  if (member?.channelId !== previous?.channelId) clearError();
 });
 
 /** Only the latest `load` writes: a slower, older one must not put its list over a newer one's (and so reset the fields a list save put back). */
@@ -324,8 +332,7 @@ function selectRow(channelId: string): void {
 
   // What a failed save said is about the member it was shown for.
   if (channelId !== selectedId.value) {
-    errorMessage.value = null;
-    errorField.value = null;
+    clearError();
   }
 
   newForm.value = null;
@@ -348,8 +355,7 @@ function addMember(): void {
 
   newForm.value = blankNewMember();
   selectedId.value = null;
-  errorMessage.value = null;
-  errorField.value = null;
+  clearError();
   detail.value = true;
 }
 
@@ -390,8 +396,7 @@ function removeAdded(): void {
   draft.order = orderedIds.value.filter((other) => other !== id);
   selectedId.value = rows.value[0]?.channelId ?? null;
   if (rowError.value?.channelId === id) rowError.value = null;
-  errorMessage.value = null;
-  errorField.value = null;
+  clearError();
   detail.value = false;
 }
 
@@ -409,8 +414,7 @@ function discard(): void {
   clearDraft();
   listError.value = null;
   rowError.value = null;
-  errorMessage.value = null;
-  errorField.value = null;
+  clearError();
 
   if (newForm.value === null && selectedAdded.value === null && selected.value === null) {
     selectedId.value = rows.value[0]?.channelId ?? null;
@@ -465,8 +469,7 @@ async function saveList(): Promise<void> {
 
   listError.value = null;
   rowError.value = null;
-  errorMessage.value = null;
-  errorField.value = null;
+  clearError();
 
   for (const member of draft.added) normalizeColors(member);
 
@@ -527,8 +530,7 @@ async function save(): Promise<void> {
   const channelId = selectedId.value;
 
   saving.value = true;
-  errorMessage.value = null;
-  errorField.value = null;
+  clearError();
 
   normalizeColors(fields.value);
 
@@ -560,7 +562,7 @@ async function removeSaved(): Promise<void> {
   const channelId = selectedId.value;
 
   saving.value = true;
-  errorMessage.value = null;
+  clearError();
 
   try {
     await deleteJson(`/members/${encodeURIComponent(channelId)}`);

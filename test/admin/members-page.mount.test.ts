@@ -1106,3 +1106,122 @@ describe.each(LEFT)('MembersPage.vue when $name is answered after the screen was
     expect(row(ADDED.name).text()).toContain('未保存');
   });
 });
+
+/**
+ * Why a write failed, said over the edit panel (保存できません), stays over a read of the list
+ * (#335): no read the screen sends comes back after the failure, and one the user sends after it
+ * reads the same member. Each write is refused in a way that puts the message in the edit panel;
+ * a 404 and a 409 say why in a toast instead.
+ */
+const REFUSED = [
+  {
+    name: 'a row’s 保存 refused with a 400 about a field',
+    request: `PUT /members/${FIRST.channelId}`,
+    answer: { status: 400, body: { error: '名前を入れてください', detail: 'name must not be empty' } },
+    message: '名前を入れてください',
+    field: '#f-name',
+    prepare: async () => {},
+    press: () => button('.inspector-foot', '保存'),
+  },
+  {
+    name: 'a row’s 保存 refused with a 500',
+    request: `PUT /members/${FIRST.channelId}`,
+    answer: { status: 500, body: { error: '保存できませんでした' } },
+    message: '保存できませんでした',
+    field: null,
+    prepare: async () => {},
+    press: () => button('.inspector-foot', '保存'),
+  },
+  {
+    name: 'a 削除 refused with a 500',
+    request: `DELETE /members/${FIRST.channelId}`,
+    answer: { status: 500, body: { error: '削除できませんでした' } },
+    message: '削除できませんでした',
+    field: null,
+    prepare: () => button('.inspector-foot', '削除').trigger('click'),
+    press: () => button('.inspector-foot', '削除を確定'),
+  },
+  {
+    name: 'the list’s 保存 refused about an added member',
+    request: 'PUT /members',
+    answer: {
+      status: 400,
+      body: { error: '名前を入れてください', detail: 'name must not be empty', channelId: ADDED.channelId },
+    },
+    message: '名前を入れてください',
+    field: '#f-name',
+    prepare: addToTheList,
+    press: () => button('.toolbar', '保存'),
+  },
+];
+
+describe.each(REFUSED)('MembersPage.vue’s 保存できません once $name', (refused) => {
+  beforeEach(() => {
+    answers[refused.request] = refused.answer;
+  });
+
+  function expectBanner(): void {
+    expect(wrapper.get('.inspector-body').text()).toContain(refused.message);
+    if (refused.field !== null) expect(wrapper.get(refused.field).attributes('aria-invalid')).toBe('true');
+  }
+
+  test('no read of the list follows the refusal, and the message stays', async () => {
+    await refused.prepare();
+    await refused.press().trigger('click');
+    await flushPromises();
+
+    expect(requests.at(-1)).toBe(refused.request);
+    expectBanner();
+  });
+
+  test('the write is not sent while the list is read, so no read started before it comes back after it', async () => {
+    await refused.prepare();
+    held = 'GET /members';
+    await button('.toolbar', '再読み込み').trigger('click');
+    await flushPromises();
+
+    expect(refused.press().element.disabled).toBe(true);
+
+    await pressPastDisabled(refused.press());
+
+    expect(requests).not.toContain(refused.request);
+
+    await answerHeld();
+  });
+
+  test('再読み込み pressed after the refusal keeps the message', async () => {
+    await refused.prepare();
+    await refused.press().trigger('click');
+    await flushPromises();
+    await button('.toolbar', '再読み込み').trigger('click');
+    await flushPromises();
+
+    expect(fakeConfirm).not.toHaveBeenCalled();
+    expect(requests.at(-1)).toBe('GET /members');
+    expectBanner();
+  });
+});
+
+describe('MembersPage.vue’s 削除 after a row’s 保存 was refused about a field', () => {
+  test('takes the field’s mark away as it starts, and does not tie its own failure to the field', async () => {
+    answers[`PUT /members/${FIRST.channelId}`] = REFUSED[0]!.answer;
+    answers[`DELETE /members/${FIRST.channelId}`] = REFUSED[2]!.answer;
+    await button('.inspector-foot', '保存').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.get('#f-name').attributes('aria-invalid')).toBe('true');
+
+    held = `DELETE /members/${FIRST.channelId}`;
+    await button('.inspector-foot', '削除').trigger('click');
+    await button('.inspector-foot', '削除を確定').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.get('#f-name').attributes('aria-invalid')).toBe('false');
+
+    await answerHeld();
+
+    expect(wrapper.get('.inspector-body').text()).toContain(REFUSED[2]!.message);
+    expect(wrapper.get('#f-name').attributes('aria-invalid')).toBe('false');
+    expect(wrapper.get('#f-name').attributes('aria-describedby')).toBeUndefined();
+  });
+});
