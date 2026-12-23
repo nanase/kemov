@@ -23,6 +23,13 @@ const REFRESH_MS = 300_000;
 /** How long to wait after a failure before asking again. */
 const RETRY_MS = 600_000;
 
+/**
+ * How old an answer may be and still say what is on air. While its database
+ * cannot be read, the API goes on giving the last answer it had for hours, by
+ * when a stream it calls live may be long over.
+ */
+const TRUSTED_SECONDS = 600;
+
 /** How often "within the hour" and "today" are worked out again. */
 const TICK_MS = 30_000;
 
@@ -35,7 +42,11 @@ let clock: ReturnType<typeof setInterval> | undefined;
 const { start, stop } = useIntervalAction(
   REFRESH_MS,
   async () => {
-    const live = (await getLive()).data.streams;
+    const { data, freshness } = await getLive();
+
+    if (freshness.staleSeconds > TRUSTED_SECONDS) throw new Error('what is on air is too old to show');
+
+    const live = data.streams;
     const named = new Set(channels.value.map((channel) => channel.channelId));
 
     // The names are asked for once there is somebody to name, and not again.

@@ -16,6 +16,8 @@ export function useIntervalAction(
   errorAction?: (error: unknown) => Promise<number | void>,
 ): UseIntervalActionReturn {
   let timeoutId: TimeoutIdType | undefined = undefined;
+  /** Counts the stops, so that a run under way when one came can tell. */
+  let stops = 0;
   const error = ref<unknown>();
   const interval = ref<number>(typeof initialInterval === 'number' ? initialInterval : initialInterval());
 
@@ -47,7 +49,12 @@ export function useIntervalAction(
       return;
     }
 
+    const before = stops;
+
     await invoke();
+
+    // Stopped while the action ran, when there was no timer yet to clear.
+    if (stops !== before) return;
 
     timeoutId = setTimeout(async () => {
       timeoutId = undefined;
@@ -56,6 +63,8 @@ export function useIntervalAction(
   }
 
   function stop() {
+    stops += 1;
+
     if (typeof timeoutId !== 'undefined') {
       clearInterval(timeoutId);
       timeoutId = undefined;

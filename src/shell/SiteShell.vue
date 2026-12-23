@@ -65,9 +65,13 @@ watch(
       </SiteNav>
       <h1 class="shell-title">{{ title }}</h1>
       <div class="shell-hero">
-        <slot v-if="!bare" name="announcements">
-          <SiteAnnouncements />
-        </slot>
+        <!-- Not the slot's own fallback, which Vue also draws for a slot that is
+             given but has nothing in it: a page with nothing to announce would
+             be given the announcements it had left out. -->
+        <template v-if="!bare">
+          <slot v-if="$slots.announcements" name="announcements"></slot>
+          <SiteAnnouncements v-else />
+        </template>
       </div>
       <main class="shell-body">
         <slot></slot>

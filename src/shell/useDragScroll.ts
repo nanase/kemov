@@ -183,11 +183,22 @@ export function useDragScroll(scroller: Ref<HTMLElement | null>) {
     el.addEventListener('dragstart', onDragStart);
     el.addEventListener('focusin', onFocusIn);
     el.addEventListener('scroll', updateFades, { passive: true });
-    resizeObserver = new ResizeObserver(updateFades);
-    resizeObserver.observe(el);
 
     revealCurrent();
     let revealedLeft = el.scrollLeft;
+    let shown = el.clientWidth > 0;
+
+    // A row the page leaves out at this width has nowhere to scroll to until it
+    // comes back, as SiteNav's links do when a phone is turned on its side.
+    resizeObserver = new ResizeObserver(() => {
+      const before = shown;
+
+      shown = el.clientWidth > 0;
+      if (!shown || before) return updateFades();
+      revealCurrent();
+      revealedLeft = el.scrollLeft;
+    });
+    resizeObserver.observe(el);
 
     // Reveals again after what is in the row changed its width, unless the
     // reader has already moved the row.
