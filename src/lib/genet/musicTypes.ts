@@ -79,10 +79,9 @@ export interface GenetStream {
 export interface GenetMusicData {
   published_at: string;
   /**
-   * The channel whose icon the page draws beside its title. `null` when the
-   * published streams do not point clearly at one; absent from a JSON
-   * published before the field existed (`shape_version` 1). The page treats
-   * the two the same.
+   * The channel the streams are of. `null` when the published streams do not
+   * point clearly at one; absent from a JSON published before the field
+   * existed (`shape_version` 1). The page does not read it.
    */
   channel_id?: string | null;
   shape_version?: number;

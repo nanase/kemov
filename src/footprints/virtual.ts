@@ -23,47 +23,57 @@ import type { Anchor } from './spans';
  */
 
 /**
- * The two layouts the timeline has, which lay the same rows out at very
- * different heights.
+ * The layouts the timeline has, which lay the same rows out at very different
+ * heights: `stacked` is `wide` with the photograph of a large card over its
+ * text, and in `narrow` every card takes the full width and wraps far sooner.
  *
- * The boundary is meant to be the width the timeline's container queries
- * narrow at, and is to be moved with them: below it the cards take the full
- * width and their text wraps far sooner.
+ * The boundaries are the widths the cards' container queries change at, 760px
+ * and 620px, less the shell's padding on both sides, and are to be moved with
+ * them.
  */
-export type Profile = 'wide' | 'narrow';
+export type Profile = 'wide' | 'stacked' | 'narrow';
+
+/** The width of the timeline at or below which a large card is stacked. */
+export const STACKED_WIDTH = 720;
 
 /** The width of the timeline at or below which it lays out narrow. */
-export const NARROW_WIDTH = 620;
+export const NARROW_WIDTH = 600;
 
 export function profileOf(width: number): Profile {
-  return width <= NARROW_WIDTH ? 'narrow' : 'wide';
+  if (width <= NARROW_WIDTH) return 'narrow';
+
+  return width <= STACKED_WIDTH ? 'stacked' : 'wide';
 }
 
 /**
  * What each kind of row takes, in CSS pixels.
  *
- * Fitted to the rows of the published page on 2026-10-18, at 1280px and at
- * 390px wide. An estimate only has to be close enough that the scrollbar does
- * not lie much: the first time a month is drawn its real height replaces it,
+ * Fitted to the published record on 2026-12-23: `wide` at 1280px, the stacked
+ * large card at 700px, and `narrow` at 312px, which is a screen of 390px at
+ * the usual text size (@/shell/textSize.ts). An estimate only has to be close
+ * enough that the scrollbar does not lie much: the first time a month is drawn its real height replaces it,
  * and a month above the screen that turns out taller or shorter than guessed
  * has the page moved by the difference, so the reader does not see it.
  */
+const WIDE = {
+  month: 14,
+  now: 51,
+  large: { base: 274, perSupplementChar: 0.1 },
+  event: { base: 119, shot: 11, period: 25, perTitleChar: 0.2, perSupplementChar: 0.4 },
+  folded: { base: 77, perOccasion: 31, more: 2 },
+  shown: { base: 56, perRow: 61, perDayHeading: 24 },
+} as const;
+
 const COSTS = {
-  wide: {
-    month: 14,
-    now: 51,
-    large: { base: 267, perSupplementChar: 0 },
-    event: { base: 115, shot: 11, period: 25, perTitleChar: 0.3, perSupplementChar: 0.4 },
-    folded: { base: 75, perOccasion: 28, more: 4 },
-    shown: { base: 54, perRow: 60, perDayHeading: 24 },
-  },
+  wide: WIDE,
+  stacked: { ...WIDE, large: { base: 405, perSupplementChar: 0.9 } },
   narrow: {
     month: 14,
     now: 50,
-    large: { base: 330, perSupplementChar: 2.4 },
-    event: { base: 143, shot: 108, period: 61, perTitleChar: 1.3, perSupplementChar: 1.5 },
-    folded: { base: 68, perOccasion: 70, more: 22 },
-    shown: { base: 51, perRow: 96, perDayHeading: 21 },
+    large: { base: 352, perSupplementChar: 3.2 },
+    event: { base: 164, shot: 94, period: 87, perTitleChar: 1.2, perSupplementChar: 1.8 },
+    folded: { base: 81, perOccasion: 72, more: 16 },
+    shown: { base: 53, perRow: 107, perDayHeading: 24 },
   },
 } as const;
 

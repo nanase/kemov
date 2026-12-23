@@ -221,7 +221,7 @@ function avatarStyle() {
   border: 0;
   background: none;
   cursor: zoom-in;
-  border-radius: 6px;
+  border-radius: 12px;
   overflow: hidden;
 }
 
@@ -233,7 +233,7 @@ function avatarStyle() {
   place-items: center;
   width: 26px;
   height: 26px;
-  border-radius: 5px;
+  border-radius: 50%;
   background: rgb(14 31 28 / 62%);
   color: #fff;
   opacity: 0;
@@ -252,8 +252,8 @@ function avatarStyle() {
 
 .rec h3 {
   margin: 0 0 3px;
-  font-size: 13.5px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 700;
   line-height: 1.45;
 }
 
@@ -294,8 +294,8 @@ function avatarStyle() {
 }
 
 .who .nm {
-  color: var(--who-ch, var(--k-text-3));
-  font-weight: 500;
+  color: var(--who-ch, var(--k-text-2));
+  font-weight: 700;
 }
 
 .facts {
@@ -321,10 +321,9 @@ function avatarStyle() {
 }
 
 .standing {
-  padding: 9px 10px;
-  border: 1px solid var(--k-line);
-  border-radius: 6px;
-  background: var(--k-surface);
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--k-pill);
 }
 
 .standing .head {
@@ -334,8 +333,9 @@ function avatarStyle() {
 }
 
 .standing .v {
-  font-size: 17px;
-  font-weight: 500;
+  color: var(--k-figure);
+  font-size: 20px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
@@ -353,16 +353,16 @@ function avatarStyle() {
 }
 
 .standing .track {
-  height: 4px;
+  height: 5px;
   margin-top: 7px;
-  border-radius: 2px;
+  border-radius: 3px;
   background: linear-gradient(to right, var(--k-accent) 0 var(--bar-w, 0%), var(--k-track) var(--bar-w, 0%) 100%);
 }
 
 .standing .ratio {
   margin-top: 4px;
   font-size: 11px;
-  color: var(--k-text-3);
+  color: var(--k-text-2);
   font-variant-numeric: tabular-nums;
 }
 
@@ -371,9 +371,9 @@ function avatarStyle() {
 .standing .alltime {
   margin-top: 5px;
   padding-top: 5px;
-  border-top: 1px dashed var(--k-line);
+  border-top: 1px dashed var(--k-line-2);
   font-size: 11px;
-  color: var(--k-text-3);
+  color: var(--k-text-2);
   font-variant-numeric: tabular-nums;
 }
 
@@ -383,8 +383,8 @@ function avatarStyle() {
 }
 
 .offlist {
-  padding: 5px 8px;
-  border-radius: 5px;
+  padding: 6px 12px;
+  border-radius: 12px;
   background: var(--k-sunken);
   font-size: 11px;
   color: var(--k-text-3);
@@ -412,18 +412,18 @@ function avatarStyle() {
 
 .ledger {
   width: 100%;
-  border-collapse: collapse;
-  font-size: 11.5px;
+  border-spacing: 0;
+  font-size: 12px;
   background: var(--k-surface);
   border: 1px solid var(--k-line);
-  border-radius: 6px;
+  border-radius: 12px;
   overflow: hidden;
 }
 
 .ledger tr.group th {
   background: var(--k-surface-2);
   border-bottom: 1px solid var(--k-line);
-  padding: 3px 8px;
+  padding: 4px 10px;
   font-size: 10.5px;
   letter-spacing: 0.06em;
   font-weight: 600;
@@ -432,7 +432,7 @@ function avatarStyle() {
 }
 
 .ledger td {
-  padding: 3px 8px;
+  padding: 5px 10px;
   border-bottom: 1px solid var(--k-line);
   font-variant-numeric: tabular-nums;
   cursor: pointer;

@@ -198,6 +198,20 @@ describe('stop', () => {
     expect(action).toHaveBeenCalledOnce();
   });
 
+  test('schedules nothing when it comes while the action runs', async () => {
+    let finish = () => {};
+    const action = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const { start, stop } = useIntervalAction(1000, action);
+
+    const started = start();
+    stop();
+    finish();
+    await started;
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(action).toHaveBeenCalledOnce();
+  });
+
   test('is safe to call without having started', () => {
     const { stop } = useIntervalAction(1000, async () => {});
 

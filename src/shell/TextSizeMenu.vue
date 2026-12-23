@@ -85,7 +85,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside, tru
     <button
       ref="button"
       type="button"
-      class="opener"
+      class="nav-button"
       :aria-label="label"
       :title="label"
       aria-haspopup="menu"
@@ -139,31 +139,6 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside, tru
   flex: none;
 }
 
-.opener {
-  display: inline-grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 1px solid var(--k-line-2);
-  border-radius: 6px;
-  background: var(--k-surface);
-  color: var(--k-text-2);
-  cursor: pointer;
-}
-
-.opener:hover,
-.opener[aria-expanded='true'] {
-  border-color: var(--k-accent);
-  color: var(--k-text);
-}
-
-.opener svg {
-  display: block;
-  width: 15px;
-  height: 15px;
-}
-
 .menu {
   position: absolute;
   top: calc(100% + 6px);
@@ -173,7 +148,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside, tru
   min-width: 96px;
   padding: 4px;
   border: 1px solid var(--k-line-2);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--k-surface);
   box-shadow: 0 8px 24px -12px rgb(0 0 0 / 35%);
 }
@@ -184,7 +159,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside, tru
   gap: 6px;
   padding: 5px 10px 5px 6px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 8px;
   background: none;
   color: var(--k-text-2);
   font-variant-numeric: tabular-nums;

@@ -28,20 +28,27 @@
   --k-on-accent: #fff;
   --k-accent-soft: #d6ebe6;
   --k-ok: #136b3b;
-
-  /*
-   * The step between "this is fine" and "this is wrong": data that is late
-   * rather than missing. Added for the statistics page's three freshness
-   * steps (#134), which could not be drawn with `ok` and `warn` alone, and
-   * kept here rather than on that page because a step of its own belongs
-   * beside the other two signal colours.
-   */
-  --k-caution: #805a06;
   --k-warn: #9d2f22;
   --k-live: #c02b33;
-  --k-glass: rgb(233 238 236 / 70%);
   --k-shadow: 0 1px 1px rgb(14 31 28 / 4%), 0 16px 34px -28px rgb(14 31 28 / 50%);
   --k-scrim: rgb(8 14 13 / 50%);
+
+  /* The top of a page: the navigation and the veil over the pictures. White
+     text sits on it in both themes. */
+  --k-deep: #0b5147;
+
+  /* A headline figure, and the ground of a control not chosen. */
+  --k-figure: #0b5147;
+  --k-pill: #e8f0ed;
+
+  /* The pictures behind the top, which the dark theme turns down. */
+  --k-wall-filter: none;
+
+  /* What lifts a borderless panel off the page. */
+  --k-lift: 0 1px 2px rgb(14 31 28 / 5%), 0 6px 18px -8px rgb(14 31 28 / 16%);
+
+  /* A panel's corners. What is pressed is round at both ends instead. */
+  --k-radius: 16px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -62,12 +69,15 @@
     --k-on-accent: #04201c;
     --k-accent-soft: #14302c;
     --k-ok: #4cd08a;
-    --k-caution: #e2b451;
     --k-warn: #ff8b78;
     --k-live: #ff7b7e;
-    --k-glass: rgb(14 15 16 / 70%);
     --k-shadow: 0 0 0 1px rgb(255 255 255 / 2%), 0 18px 40px -30px #000;
     --k-scrim: rgb(0 0 0 / 60%);
+    --k-deep: #0a3a33;
+    --k-figure: #e9ecec;
+    --k-pill: #24282a;
+    --k-wall-filter: brightness(0.72);
+    --k-lift: 0 0 0 1px rgb(255 255 255 / 4%), 0 10px 24px -16px #000;
   }
 }
 
@@ -88,10 +98,13 @@
   --k-on-accent: #04201c;
   --k-accent-soft: #14302c;
   --k-ok: #4cd08a;
-  --k-caution: #e2b451;
   --k-warn: #ff8b78;
   --k-live: #ff7b7e;
-  --k-glass: rgb(14 15 16 / 70%);
   --k-shadow: 0 0 0 1px rgb(255 255 255 / 2%), 0 18px 40px -30px #000;
   --k-scrim: rgb(0 0 0 / 60%);
+  --k-deep: #0a3a33;
+  --k-figure: #e9ecec;
+  --k-pill: #24282a;
+  --k-wall-filter: brightness(0.72);
+  --k-lift: 0 0 0 1px rgb(255 255 255 / 4%), 0 10px 24px -16px #000;
 }

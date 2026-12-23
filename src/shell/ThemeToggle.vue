@@ -50,7 +50,7 @@ function cycle() {
 </script>
 
 <template>
-  <button type="button" class="theme-toggle" :aria-label="label" :title="label" @click="cycle">
+  <button type="button" class="nav-button" :aria-label="label" :title="label" @click="cycle">
     <svg
       v-if="setting === 'system'"
       viewBox="0 0 16 16"
@@ -93,30 +93,3 @@ function cycle() {
     </svg>
   </button>
 </template>
-
-<style scoped>
-.theme-toggle {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 1px solid var(--k-line-2);
-  border-radius: 6px;
-  background: var(--k-surface);
-  color: var(--k-text-2);
-  cursor: pointer;
-}
-
-.theme-toggle:hover {
-  border-color: var(--k-accent);
-  color: var(--k-text);
-}
-
-.theme-toggle svg {
-  display: block;
-  width: 15px;
-  height: 15px;
-}
-</style>

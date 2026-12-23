@@ -2,7 +2,8 @@ import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue';
 import { zoomOf } from './textSize';
 
 /**
- * Horizontal scrolling for SiteNav's band of links when they do not fit.
+ * Horizontal scrolling for a row that does not fit: SiteNav's band of links,
+ * the announcements and the members to choose from.
  *
  * Touch and pen are left to the browser's own scrolling. A mouse has no such
  * gesture, so a press followed by a horizontal move drags the band. A press
@@ -20,6 +21,9 @@ export const EDGE_FADE = 28;
  * the current page into view, so the item does not sit flush against it.
  */
 const INITIAL_REVEAL_MARGIN = 8;
+
+/** What marks the item a row is on: the page being read, or the one chosen from it. */
+const CURRENT = '[aria-current="page"], [aria-pressed="true"]';
 
 export function passesDragThreshold(dx: number): boolean {
   return Math.abs(dx) > DRAG_THRESHOLD;
@@ -80,6 +84,7 @@ export function useDragScroll(scroller: Ref<HTMLElement | null>) {
   let drag: { pointerId: number; x: number; startLeft: number; moving: boolean } | null = null;
   let swallowClick = false;
   let resizeObserver: ResizeObserver | undefined;
+  let contentObserver: MutationObserver | undefined;
 
   function updateFades() {
     const el = scroller.value;
@@ -98,14 +103,20 @@ export function useDragScroll(scroller: Ref<HTMLElement | null>) {
     el.scrollLeft = revealScrollLeft(spanOf(item), spanOf(el), el.scrollLeft * zoom, inset * zoom) / zoom;
   }
 
-  /** Scrolls the link marked as the current page into view from the start of the band. */
+  /** Scrolls the item marked as the current one into view from the start of the band. */
   function revealCurrent() {
     const el = scroller.value;
     if (!el) return;
     el.scrollLeft = 0;
-    const current = el.querySelector('[aria-current="page"]');
+    const current = el.querySelector(CURRENT);
     if (current && overflows(el)) reveal(current, EDGE_FADE + INITIAL_REVEAL_MARGIN);
     updateFades();
+  }
+
+  /** Scrolls `item` clear of the faded edges, if the row is long enough to have them. */
+  function revealItem(item: Element) {
+    const el = scroller.value;
+    if (el && overflows(el)) reveal(item, EDGE_FADE);
   }
 
   function onPointerDown(event: PointerEvent) {
@@ -156,8 +167,9 @@ export function useDragScroll(scroller: Ref<HTMLElement | null>) {
   }
 
   function onFocusIn(event: FocusEvent) {
-    const link = (event.target as Element | null)?.closest('a');
-    if (link) reveal(link, EDGE_FADE);
+    const item = (event.target as Element | null)?.closest('a, button');
+    // Not on a press: the item would move from under the pointer before the click.
+    if (item?.matches(':focus-visible')) reveal(item, EDGE_FADE);
   }
 
   onMounted(() => {
@@ -171,21 +183,43 @@ export function useDragScroll(scroller: Ref<HTMLElement | null>) {
     el.addEventListener('dragstart', onDragStart);
     el.addEventListener('focusin', onFocusIn);
     el.addEventListener('scroll', updateFades, { passive: true });
-    resizeObserver = new ResizeObserver(updateFades);
-    resizeObserver.observe(el);
 
     revealCurrent();
-    // Murecho arrives after the first render and widens the links. Reveal
-    // again once it has, unless the reader has already moved the band.
-    const revealedLeft = el.scrollLeft;
-    document.fonts?.ready.then(() => {
-      if (scroller.value === el && el.scrollLeft === revealedLeft) revealCurrent();
+    let revealedLeft = el.scrollLeft;
+    let shown = el.clientWidth > 0;
+
+    // A row the page leaves out at this width has nowhere to scroll to until it
+    // comes back, as SiteNav's links do when a phone is turned on its side.
+    resizeObserver = new ResizeObserver(() => {
+      const before = shown;
+
+      shown = el.clientWidth > 0;
+      if (!shown || before) return updateFades();
+      revealCurrent();
+      revealedLeft = el.scrollLeft;
     });
+    resizeObserver.observe(el);
+
+    // Reveals again after what is in the row changed its width, unless the
+    // reader has already moved the row.
+    const revealAgain = () => {
+      if (scroller.value !== el) return;
+      if (el.scrollLeft !== revealedLeft) return updateFades();
+      revealCurrent();
+      revealedLeft = el.scrollLeft;
+    };
+
+    // Murecho arrives after the first render and widens the links. What a
+    // page fetches arrives later still, and does not resize the row itself.
+    document.fonts?.ready.then(revealAgain);
+    contentObserver = new MutationObserver(revealAgain);
+    contentObserver.observe(el, { childList: true, characterData: true, subtree: true });
   });
 
   onBeforeUnmount(() => {
     const el = scroller.value;
     resizeObserver?.disconnect();
+    contentObserver?.disconnect();
     if (!el) return;
     el.removeEventListener('pointerdown', onPointerDown);
     el.removeEventListener('pointermove', onPointerMove);
@@ -197,5 +231,5 @@ export function useDragScroll(scroller: Ref<HTMLElement | null>) {
     el.removeEventListener('scroll', updateFades);
   });
 
-  return { fadeLeft, fadeRight, dragging, revealCurrent };
+  return { fadeLeft, fadeRight, dragging, revealItem };
 }

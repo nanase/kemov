@@ -2,13 +2,16 @@ import { TEXT_SIZES, parseTextSize, zoomOf } from '@/shell/textSize';
 
 describe('parseTextSize', () => {
   test.each([
-    ['125', 125],
-    ['150', 150],
-    ['200', 200],
+    ['80', 80],
+    ['120', 120],
+    ['160', 160],
+    // What the same sizes were stored as when 100 was a zoom of 1.
+    ['125', 100],
+    ['150', 120],
+    ['200', 160],
     [null, 100],
     [undefined, 100],
     ['', 100],
-    // 100 is the absence of a setting, so it is never stored or read as one.
     ['100', 100],
     ['175', 100],
     ['1.25', 100],
@@ -17,7 +20,7 @@ describe('parseTextSize', () => {
   });
 
   test('offers the sizes in the order the menu lists them', () => {
-    expect(TEXT_SIZES).toEqual([100, 125, 150, 200]);
+    expect(TEXT_SIZES).toEqual([80, 100, 120, 160]);
   });
 });
 

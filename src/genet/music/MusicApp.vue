@@ -7,7 +7,6 @@ import { unescapeHtml } from '@nanase/alnilam/string';
 import ThumbnailFallback from '@/parts/ThumbnailFallback.vue';
 import SiteShell from '@/shell/SiteShell.vue';
 import UpdatedAt, { type UpdatedAtState } from '@/shell/UpdatedAt.vue';
-import { channelIconURL } from '@/lib/genet/musicChannelIcon';
 import { plainText } from '@/lib/genet/musicMarkdown';
 import {
   countText,
@@ -73,11 +72,6 @@ const loadState = ref<UpdatedAtState>('loading');
 const updatedAt = ref<number | null>(null);
 const data = ref<GenetMusicData | null>(null);
 
-// The title icon is the channel's own picture when the JSON names a channel and
-// the relay has it; otherwise, and when the picture fails to load, it stays the
-// plain coloured circle the icon's box already draws.
-const iconSrc = computed(() => channelIconURL(data.value));
-const iconFailed = ref(false);
 const preparedStreams = ref<PreparedStream[]>([]);
 
 const query = ref('');
@@ -388,21 +382,7 @@ function snippetText(text: string): string {
 
 <template>
   <SiteShell page="genet" title="ジェネット楽曲一覧">
-    <template #title-icon>
-      <!-- The title already says what this icon would, so it stays out of what a screen reader reads. -->
-      <img
-        v-if="iconSrc && !iconFailed"
-        class="gm-icon"
-        :src="iconSrc"
-        alt=""
-        width="30"
-        height="30"
-        aria-hidden="true"
-        @error="iconFailed = true"
-      />
-      <span v-else class="gm-icon" aria-hidden="true"></span>
-    </template>
-    <template #title-aside>
+    <template #nav-aside>
       <UpdatedAt :at="updatedAt" :state="loadState" :pulse="false" date-only age="calendar" />
     </template>
 
@@ -527,7 +507,16 @@ function snippetText(text: string): string {
               <span class="grow"></span>
               <button class="ibtn" type="button" aria-label="おまかせ" title="おまかせ" @click="pickRandom">
                 <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                  <rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.6" />
+                  <rect
+                    x="2.2"
+                    y="2.2"
+                    width="11.6"
+                    height="11.6"
+                    rx="2.6"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.3"
+                  />
                   <circle cx="5.4" cy="5.4" r="1.15" fill="currentColor" stroke="none" />
                   <circle cx="8" cy="8" r="1.15" fill="currentColor" stroke="none" />
                   <circle cx="10.6" cy="10.6" r="1.15" fill="currentColor" stroke="none" />
@@ -923,17 +912,6 @@ function snippetText(text: string): string {
  * page's own `--gm-*` colours - is in `board.css`.
  */
 
-.gm-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  display: block;
-  flex: none;
-  background: var(--k-accent-soft);
-  box-shadow: 0 0 0 2px #dd7278;
-  object-fit: cover;
-}
-
 .gm {
   position: relative;
   display: block;
@@ -961,12 +939,11 @@ function snippetText(text: string): string {
   align-items: center;
   gap: 8px 10px;
   min-width: 0;
-  padding: 8px 12px;
-  margin-bottom: 10px;
+  padding: 10px 16px;
+  margin-bottom: 12px;
   background: var(--k-surface);
-  border: 1px solid var(--k-line);
-  border-radius: 8px;
-  box-shadow: var(--k-shadow);
+  border-radius: var(--k-radius);
+  box-shadow: var(--k-lift);
 }
 
 .gm .find {
@@ -976,9 +953,9 @@ function snippetText(text: string): string {
   flex: 1 1 240px;
   max-width: 460px;
   min-width: 0;
-  padding: 3px 8px;
+  padding: 5px 13px;
   border: 1px solid var(--k-line-2);
-  border-radius: 5px;
+  border-radius: 999px;
   background: var(--k-surface-2);
 }
 
@@ -997,8 +974,8 @@ function snippetText(text: string): string {
   flex: 1 1 auto;
   min-width: 0;
   font: inherit;
-  font-size: 12px;
-  padding: 2px 0;
+  font-size: 12.5px;
+  padding: 1px 0;
   border: 0;
   background: none;
   color: var(--k-text);
@@ -1013,9 +990,9 @@ function snippetText(text: string): string {
 .gm .xq {
   font-size: 10.5px;
   line-height: 1.3;
-  padding: 0 5px 1px;
+  padding: 0 8px 1px;
   border: 1px solid var(--k-line-2);
-  border-radius: 3px;
+  border-radius: 999px;
   background: var(--k-surface);
   color: var(--k-text-3);
   cursor: pointer;
@@ -1038,9 +1015,9 @@ function snippetText(text: string): string {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.4;
-  padding: 2px 9px 3px 7px;
+  padding: 4px 12px 5px 10px;
   border: 1px solid var(--k-line-2);
   border-radius: 999px;
   background: var(--k-surface);
@@ -1067,9 +1044,9 @@ function snippetText(text: string): string {
 
 .gm .pick {
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.4;
-  padding: 2px 6px 3px;
+  padding: 4px 9px 5px;
   border: 1px solid var(--k-line-2);
   border-radius: 999px;
   background: var(--k-surface);
@@ -1083,7 +1060,7 @@ function snippetText(text: string): string {
 .board {
   display: grid;
   grid-template-columns: 340px 430px minmax(0, 1fr);
-  gap: 10px;
+  gap: 12px;
   height: 760px;
 }
 
@@ -1110,7 +1087,7 @@ function snippetText(text: string): string {
   padding: 40px 14px;
   text-align: center;
   font-size: 12px;
-  color: var(--k-text-3);
+  color: var(--k-text-2);
 }
 
 .gm .pb {
@@ -1186,7 +1163,7 @@ function snippetText(text: string): string {
   height: 54px;
   display: block;
   object-fit: cover;
-  border-radius: 3px;
+  border-radius: 8px;
   border: 1px solid var(--k-line);
   background: var(--k-track);
 }
@@ -1341,10 +1318,10 @@ function snippetText(text: string): string {
 .gm .chip {
   font-size: 10.5px;
   line-height: 1.5;
-  padding: 0 6px;
-  border: 1px solid var(--k-line-2);
-  border-radius: 3px;
-  background: var(--k-surface);
+  padding: 1px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--k-pill);
   color: var(--k-text-2);
   white-space: nowrap;
   cursor: pointer;
@@ -1472,7 +1449,7 @@ function snippetText(text: string): string {
   padding: 6px 9px 6px 6px;
   min-width: 0;
   border: 1px solid var(--k-line);
-  border-radius: 5px;
+  border-radius: 12px;
   background: var(--k-surface-2);
   text-align: left;
   cursor: pointer;
@@ -1550,6 +1527,7 @@ function snippetText(text: string): string {
   position: absolute;
   inset: 0;
   z-index: 50;
+  border-radius: var(--k-radius);
   background: rgb(18 9 3 / 66%);
   backdrop-filter: blur(2px);
 }
@@ -1578,8 +1556,7 @@ function snippetText(text: string): string {
   gap: 2px;
   padding: 8px 12px 10px;
   background: var(--k-surface);
-  border: 1px solid var(--k-line);
-  border-radius: 6px;
+  border-radius: 12px;
 }
 
 .gm .ztitle {
@@ -1595,8 +1572,8 @@ function snippetText(text: string): string {
   align-items: center;
   gap: 5px;
   height: 28px;
-  padding: 0 10px;
-  border-radius: 5px;
+  padding: 0 14px;
+  border-radius: 999px;
   cursor: pointer;
   font-size: 12px;
   border: 1px solid rgb(255 234 208 / 40%);
@@ -1618,8 +1595,9 @@ function snippetText(text: string): string {
 .gm-sk {
   display: grid;
   gap: 2px;
-  border: 1px solid var(--k-line);
-  border-radius: 8px;
+  border-radius: var(--k-radius);
+  background: var(--k-surface);
+  box-shadow: var(--k-lift);
   overflow: hidden;
 }
 
@@ -1666,6 +1644,9 @@ function snippetText(text: string): string {
   gap: 5px;
   text-align: center;
   padding: 40px 14px;
+  border-radius: var(--k-radius);
+  background: var(--k-surface);
+  box-shadow: var(--k-lift);
 }
 
 .gm-err .x1 {
@@ -1711,11 +1692,10 @@ function snippetText(text: string): string {
     padding: 10px 0;
     margin: 0;
     cursor: pointer;
-    border: 1px solid var(--k-line);
-    border-radius: 8px;
+    border-radius: var(--k-radius);
     background: var(--k-surface-2);
     color: var(--k-text-2);
-    box-shadow: var(--k-shadow);
+    box-shadow: var(--k-lift);
   }
 
   .gm .rail svg {
@@ -1772,7 +1752,7 @@ function snippetText(text: string): string {
   }
 
   .gm .ph {
-    border-radius: 8px 8px 0 0;
+    border-radius: var(--k-radius) var(--k-radius) 0 0;
   }
 
   .gm .srow {
@@ -1809,6 +1789,13 @@ function snippetText(text: string): string {
     pointer-events: none;
   }
 
+  /* From the foot of the navigation rather than the top of the list, which starts
+     too low for a sheet to come up to its place while the page is at its top. */
+  .gm[data-sheet='prog'] .s1,
+  .gm[data-sheet='song'] .s1 {
+    top: calc(var(--shell-nav-height) - var(--shell-top));
+  }
+
   .gm[data-sheet='song'] .s2 {
     z-index: 29;
   }
@@ -1842,10 +1829,10 @@ function snippetText(text: string): string {
     /* Focus is put here when the sheet opens, so it is no control to outline. */
     outline: none;
     top: var(--gm-sheet-top);
-    height: calc(100vh / var(--k-zoom, 1) - var(--gm-sheet-top));
+    height: calc(100vh / var(--k-zoom, 1) - var(--gm-sheet-top) - var(--shell-tabs-height));
     margin: 0 6px;
     overflow: hidden;
-    border-radius: 12px 12px 0 0;
+    border-radius: var(--k-radius) var(--k-radius) 0 0;
     box-shadow: 0 -14px 34px -14px rgb(0 0 0 / 55%);
   }
 
@@ -1857,7 +1844,7 @@ function snippetText(text: string): string {
   .gm .sheet > .panel > .ph {
     position: relative;
     padding-top: 14px;
-    border-radius: 12px 12px 0 0;
+    border-radius: var(--k-radius) var(--k-radius) 0 0;
   }
 
   .gm .sheet > .panel > .ph::before {
@@ -1880,6 +1867,24 @@ function snippetText(text: string): string {
   .gm .shut {
     display: inline-flex;
     margin-left: auto;
+  }
+
+  /* A phone on its side. Both sheets come up as far as they can, and the head
+     scrolls away with the rest: kept in place, it would leave what is under it
+     no height to be read in. */
+  @media (height <= 420px) {
+    .gm .sheet > .panel,
+    .gm[data-sheet='song'] .s2 > .side {
+      --gm-sheet-top: calc(var(--shell-nav-height) + 8px);
+
+      overflow: hidden auto;
+      overscroll-behavior: contain;
+    }
+
+    .gm .sheet .pb {
+      flex: none;
+      overflow: visible;
+    }
   }
 
   .gm .crumb {

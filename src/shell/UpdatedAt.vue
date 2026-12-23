@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, useId, useTemplateRef } from 'vue';
 import { formatCalendarAge, formatDate, formatDateTime, formatRecentAge } from '@/lib/timeFormat';
 
 export type UpdatedAtState = 'ok' | 'loading' | 'error';
@@ -10,6 +10,7 @@ const {
   pulse = true,
   dateOnly = false,
   age = 'recent',
+  freshness = 'ok',
 } = defineProps<{
   /** The instant the data is from, in epoch milliseconds. */
   at?: number | null;
@@ -23,6 +24,11 @@ const {
   dateOnly?: boolean;
   /** `recent` for minutes, hours and days; `calendar` for days, months and years. */
   age?: 'recent' | 'calendar';
+  /**
+   * How late the data is, for a page that says when it is late. The colour is
+   * never the only sign: the age is there to read.
+   */
+  freshness?: 'ok' | 'warn' | 'bad';
 }>();
 
 const PLACEHOLDER = '—';
@@ -38,8 +44,47 @@ onMounted(() => {
   }, TICK_MS);
 });
 
+/**
+ * The date and time, which stay behind the age until they are asked for: by
+ * pointing or focusing where there is a pointer, and by pressing anywhere.
+ */
+const root = useTemplateRef<HTMLElement>('root');
+const stampId = useId();
+const pinned = ref(false);
+
+/** Put away with Escape, until the badge is pointed at, focused or pressed again. */
+const dismissed = ref(false);
+
+function pin(on: boolean) {
+  pinned.value = on;
+  document.removeEventListener('pointerdown', onOutside, true);
+  if (on) document.addEventListener('pointerdown', onOutside, true);
+}
+
+function onOutside(event: PointerEvent) {
+  if (!root.value?.contains(event.target as Node)) pin(false);
+}
+
+function press() {
+  dismissed.value = false;
+  pin(!pinned.value);
+}
+
+// On the document, because one shown by pointing at it has no focus to send
+// the key to.
+function onKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return;
+
+  pin(false);
+  dismissed.value = true;
+}
+
+onMounted(() => document.addEventListener('keydown', onKeydown));
+
 onBeforeUnmount(() => {
   clearInterval(timer);
+  document.removeEventListener('keydown', onKeydown);
+  document.removeEventListener('pointerdown', onOutside, true);
 });
 
 const hasInstant = computed(() => state !== 'loading' && at != null);
@@ -59,57 +104,123 @@ const datetime = computed(() => (hasInstant.value ? new Date(at!).toISOString() 
 </script>
 
 <template>
-  <span class="updated-at" :class="[`state-${state}`, { pulse }]">
-    <span class="dot" aria-hidden="true"></span>
-    <b class="age">{{ ageText }}</b>
-    <time class="stamp" :datetime>{{ stampText }}</time>
+  <span
+    ref="root"
+    class="updated-at"
+    :class="[`state-${state}`, { pulse, pinned, dismissed }]"
+    :data-freshness="freshness"
+  >
+    <button
+      type="button"
+      class="badge"
+      :aria-describedby="hasInstant ? stampId : undefined"
+      @click="press"
+      @focus="dismissed = false"
+      @pointerenter="dismissed = false"
+    >
+      <span class="dot" aria-hidden="true"></span>
+      <b class="age">{{ ageText }}</b>
+    </button>
+    <time v-if="hasInstant" :id="stampId" class="stamp" role="tooltip" :datetime>{{ stampText }}</time>
   </span>
 </template>
 
 <style scoped>
 .updated-at {
+  /* The marks on the band's deep ground, which is dark in both themes. */
+  --badge-mark: #b9d6cf;
+  --badge-text: #fff;
+
   display: inline-flex;
-  align-items: baseline;
+  position: relative;
+  flex: none;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
-  padding: 3px 10px 4px;
-  border: 1px solid var(--k-line);
-  border-radius: 5px;
-  background: var(--k-surface-2);
-  font-size: 12px;
+  height: 32px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 14%);
+  color: var(--badge-text);
+  font: inherit;
   white-space: nowrap;
-  cursor: default;
+  cursor: pointer;
+}
+
+.badge:hover,
+.pinned .badge {
+  background: rgb(255 255 255 / 30%);
 }
 
 .dot {
   position: relative;
-  align-self: center;
   flex: none;
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--k-text-3);
-  color: var(--k-text-3);
+  background: var(--badge-mark);
+  color: var(--badge-mark);
 }
 
 .age {
-  color: var(--k-text-2);
-  font-size: 12.5px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .stamp {
-  color: var(--k-text-3);
-  font-size: 11px;
+  position: absolute;
+
+  /* Over the statistics page's own notice, which hangs from the same place. */
+  z-index: 31;
+  top: calc(100% + 8px);
+  right: 0;
+  padding: 5px 11px;
+  border-radius: 8px;
+  box-shadow: var(--k-lift);
+  background: var(--k-surface);
+  color: var(--k-text-2);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  visibility: hidden;
+}
+
+.badge:focus-visible {
+  outline-color: #fff;
+}
+
+.pinned .stamp,
+.updated-at:not(.dismissed) .badge:focus-visible + .stamp {
+  visibility: visible;
+}
+
+@media (hover: hover) {
+  .updated-at:not(.dismissed) .badge:hover + .stamp {
+    visibility: visible;
+  }
+}
+
+.pulse.state-ok {
+  --badge-mark: #6fe0a5;
+}
+
+.state-ok[data-freshness='warn'] {
+  --badge-mark: #f0c667;
+  --badge-text: #f7dc9c;
+}
+
+.state-ok[data-freshness='bad'],
+.state-error {
+  --badge-mark: #ff9c8b;
+  --badge-text: #ffc4b8;
 }
 
 /* A ring that widens and fades around the dot while the data is live. */
-.pulse.state-ok .dot {
-  background: var(--k-ok);
-  color: var(--k-ok);
-}
-
 .pulse.state-ok .dot::after {
   content: '';
   position: absolute;
@@ -120,16 +231,7 @@ const datetime = computed(() => (hasInstant.value ? new Date(at!).toISOString() 
   animation: updated-at-breath 3.6s ease-in-out infinite;
 }
 
-.pulse.state-ok .age {
-  color: var(--k-ok);
-}
-
 /* A failed fetch stops the ring and leaves it faintly in the warning colour. */
-.state-error .dot {
-  background: var(--k-warn);
-  color: var(--k-warn);
-}
-
 .pulse.state-error .dot::after {
   content: '';
   position: absolute;
@@ -137,10 +239,6 @@ const datetime = computed(() => (hasInstant.value ? new Date(at!).toISOString() 
   border: 1px solid currentcolor;
   border-radius: 50%;
   opacity: 0.5;
-}
-
-.state-error .age {
-  color: var(--k-warn);
 }
 
 @keyframes updated-at-breath {
@@ -153,6 +251,52 @@ const datetime = computed(() => (hasInstant.value ? new Date(at!).toISOString() 
   55% {
     opacity: 0;
     transform: scale(1.6);
+  }
+}
+
+/* Hung from the band, where the badge is too far left to hang it from. */
+@container (max-width: 340px) {
+  .updated-at {
+    position: static;
+  }
+
+  .stamp {
+    top: calc(100% + 2px);
+    right: var(--shell-pad-x);
+  }
+}
+
+/* A phone with the text enlarged. The dot goes first: the age says the same. */
+@container (max-width: 280px) {
+  .updated-at {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .badge {
+    min-width: 0;
+    height: 28px;
+    padding: 0 6px;
+  }
+
+  .dot {
+    display: none;
+  }
+
+  .age {
+    overflow: hidden;
+    font-size: 11px;
+    text-overflow: ellipsis;
+  }
+}
+
+@container (max-width: 180px) {
+  .badge {
+    padding: 0 3px;
+  }
+
+  .age {
+    font-size: 10px;
   }
 }
 

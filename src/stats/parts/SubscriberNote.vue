@@ -79,88 +79,78 @@ watch(open, async (on) => {
   <button
     ref="info"
     type="button"
-    class="info"
+    class="nav-button"
     aria-haspopup="dialog"
     aria-label="チャンネル登録者数について"
     @click="open = true"
   >
-    <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
+    <svg viewBox="0 0 16 16" aria-hidden="true">
       <circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.4" />
       <circle cx="8" cy="4.4" r=".95" fill="currentColor" />
       <path d="M8 6.9v5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
     </svg>
   </button>
 
-  <div v-if="open" class="scrim" @click="open = false"></div>
-  <div
-    v-if="open"
-    ref="dialog"
-    class="dialog"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="subscriber-note-title"
-    @keydown.esc="open = false"
-    @keydown.tab.prevent="focusClose"
-  >
-    <button type="button" class="close" aria-label="閉じる" @click="open = false">×</button>
-    <h2 id="subscriber-note-title">チャンネル登録者数について</h2>
-    <div class="three">
-      <div v-for="item in range" :key="item.key">
-        <span class="key">{{ item.key }}</span>
-        <span class="value n">{{ item.value }}</span>
+  <!-- Out of the navigation band, which is only as tall as its buttons: the
+       shade and the dialog are laid out against the whole page. -->
+  <Teleport defer to=".site-shell">
+    <div v-if="open" class="layer">
+      <div class="scrim" @click="open = false"></div>
+      <div
+        ref="dialog"
+        class="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="subscriber-note-title"
+        @keydown.esc="open = false"
+        @keydown.tab.prevent="focusClose"
+      >
+        <button type="button" class="close" aria-label="閉じる" @click="open = false">×</button>
+        <h2 id="subscriber-note-title">チャンネル登録者数について</h2>
+        <div class="three">
+          <div v-for="item in range" :key="item.key">
+            <span class="key">{{ item.key }}</span>
+            <span class="value n">{{ item.value }}</span>
+          </div>
+        </div>
+        <p>
+          YouTube の制約により、チャンネル登録者数の正確な数値はチャンネルの所有者のみに開示されます。
+          それ以外の利用者には数値の上位 3 桁のみが開示されます。<br />
+          したがって、このサイトで表示している数値は上位 3 桁のみの最小値であり、正確な数値はこれ以上となります。
+          数値は参考としてお考えください。
+        </p>
       </div>
     </div>
-    <p>
-      YouTube の制約により、チャンネル登録者数の正確な数値はチャンネルの所有者のみに開示されます。
-      それ以外の利用者には数値の上位 3 桁のみが開示されます。<br />
-      したがって、このサイトで表示している数値は上位 3 桁のみの最小値であり、正確な数値はこれ以上となります。
-      数値は参考としてお考えください。
-    </p>
-  </div>
+  </Teleport>
 </template>
 
 <style scoped>
-.info {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border: 0;
-  background: none;
-  color: var(--k-text-3);
-  cursor: pointer;
-}
-
-.info:hover {
-  color: var(--k-accent);
-}
-
-.info svg {
-  width: 17px;
-  height: 17px;
+/* The whole page, with the dialog sticking inside it: the button is in the
+   navigation band, so it can be pressed from anywhere down the page. */
+.layer {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
 }
 
 .scrim {
   position: absolute;
   inset: 0;
-  z-index: 40;
   background: var(--k-scrim);
 }
 
 .dialog {
   display: grid;
-  position: absolute;
-  z-index: 45;
+  position: sticky;
   top: 58px;
-  right: 16px;
-  left: 16px;
   gap: 9px;
-  max-width: 440px;
-  margin-inline: auto;
+  width: min(440px, 100% - 32px);
+  max-height: calc(100vh / var(--k-zoom, 1) - 74px);
+  overflow: auto;
+  margin: 58px auto 0;
   padding: 14px 16px 16px;
   border: 1px solid var(--k-line-2);
-  border-radius: 10px;
+  border-radius: var(--k-radius);
   background: var(--k-surface);
   box-shadow: var(--k-shadow);
 }
@@ -229,9 +219,7 @@ watch(open, async (on) => {
 
 @container (max-width: 430px) {
   .dialog {
-    top: 48px;
-    right: 10px;
-    left: 10px;
+    width: calc(100% - 20px);
     padding: 12px;
   }
 }

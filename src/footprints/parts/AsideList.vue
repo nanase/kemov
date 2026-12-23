@@ -114,8 +114,8 @@ function thumbnail(item: AsideItem): string | null {
   align-items: baseline;
   justify-content: space-between;
   margin: 0 0 4px;
-  color: var(--k-text-2);
-  font-size: 12.5px;
+  color: var(--k-text);
+  font-size: 15px;
   font-weight: 700;
 }
 
@@ -206,7 +206,7 @@ button.row:hover .title {
 .thumb .thumb-fallback {
   display: block;
   width: 100%;
-  border-radius: 4px;
+  border-radius: 6px;
   aspect-ratio: 16 / 9;
   object-fit: cover;
   background: var(--k-track);

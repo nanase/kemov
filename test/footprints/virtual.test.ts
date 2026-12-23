@@ -8,6 +8,7 @@ import {
   monthSignature,
   profileOf,
   NARROW_WIDTH,
+  STACKED_WIDTH,
   type Resize,
 } from '@/footprints/virtual';
 import type { VideoTableRow } from '@/lib/ranking';
@@ -95,13 +96,15 @@ const longRun = (titles: string[] = []) =>
 describe('profileOf', () => {
   test('lays out narrow up to the boundary, and wide past it', () => {
     expect(profileOf(NARROW_WIDTH)).toEqual('narrow');
-    expect(profileOf(NARROW_WIDTH + 1)).toEqual('wide');
+    expect(profileOf(NARROW_WIDTH + 1)).toEqual('stacked');
+    expect(profileOf(STACKED_WIDTH)).toEqual('stacked');
+    expect(profileOf(STACKED_WIDTH + 1)).toEqual('wide');
   });
 });
 
 describe('estimateItemHeight', () => {
   test('expects every kind of row to take room in both layouts', () => {
-    for (const profile of ['wide', 'narrow'] as const) {
+    for (const profile of ['wide', 'stacked', 'narrow'] as const) {
       expect(estimateItemHeight(now, false, profile)).toBeGreaterThan(0);
       expect(estimateItemHeight(eventItem(), false, profile)).toBeGreaterThan(0);
       expect(estimateItemHeight(longRun(), false, profile)).toBeGreaterThan(0);

@@ -6,6 +6,7 @@ import { formatDate } from '@/lib/timeFormat';
 import { formatProperty, getPropertyName, type VideoProperty } from '@/type/video';
 import { titleSegments, type UniverseEntry } from '../model';
 import { memberColor } from '@/lib/memberColor';
+import MemberAvatar from '@/parts/MemberAvatar.vue';
 import VideoThumbnail from './VideoThumbnail.vue';
 
 /**
@@ -57,7 +58,6 @@ function onRowKeydown(event: KeyboardEvent, videoId: string) {
       <col class="c-rank" />
       <col class="c-val" />
       <col class="c-pic" />
-      <col v-if="wide" class="c-who" />
       <col class="c-name" />
       <col v-if="wide" class="c-date" />
     </colgroup>
@@ -66,7 +66,6 @@ function onRowKeydown(event: KeyboardEvent, videoId: string) {
         <th class="r">順位</th>
         <th class="r val">{{ getPropertyName(metric) }}</th>
         <th></th>
-        <th v-if="wide">メンバー</th>
         <th>タイトル</th>
         <th v-if="wide" class="date">公開</th>
       </tr>
@@ -92,15 +91,16 @@ function onRowKeydown(event: KeyboardEvent, videoId: string) {
         <td class="pic">
           <VideoThumbnail :video-id="entry.row.videoId" size="mq" />
         </td>
-        <td v-if="wide" class="who-col">
-          <span class="who" :style="whoStyle(entry.row.channelId)">
-            <span class="dot-ch" aria-hidden="true"></span>
-            <span class="nm">{{ channelsById.get(entry.row.channelId)?.name ?? entry.row.channelId }}</span>
-          </span>
-        </td>
         <td class="name">
-          <span v-if="!wide" class="who" :style="whoStyle(entry.row.channelId)">
-            <span class="dot-ch" aria-hidden="true"></span>
+          <span class="who" :style="whoStyle(entry.row.channelId)">
+            <MemberAvatar
+              v-if="channelsById.get(entry.row.channelId)"
+              :src="channelsById.get(entry.row.channelId)!.thumbnailUrl"
+              :name="channelsById.get(entry.row.channelId)!.name"
+              :color="channelsById.get(entry.row.channelId)!.color.key"
+              :size="22"
+              :dark
+            />
             <span class="nm">{{ channelsById.get(entry.row.channelId)?.name ?? entry.row.channelId }}</span>
           </span>
           <span class="ttl" :title="entry.row.title">
@@ -130,40 +130,35 @@ table {
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
-  font-size: 12.5px;
+  font-size: 14px;
 }
 
 col.c-rank {
-  width: 52px;
+  width: 50px;
 }
 
 col.c-val {
-  width: 124px;
+  width: 104px;
 }
 
 col.c-pic {
-  width: 56px;
-}
-
-col.c-who {
-  width: 124px;
+  width: 140px;
 }
 
 col.c-date {
-  width: 84px;
+  width: 92px;
 }
 
 thead th {
   position: sticky;
-  top: 0;
+  top: var(--shell-nav-height);
   z-index: 2;
   background: var(--k-surface);
   border-bottom: 1px solid var(--k-line-2);
-  padding: 4px 8px;
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
+  padding: 5px 8px 6px;
+  font-size: 11px;
   font-weight: 600;
-  color: var(--k-text-3);
+  color: var(--k-text-2);
   text-align: left;
   white-space: nowrap;
 }
@@ -173,16 +168,18 @@ thead th.r {
 }
 
 thead th.val {
-  white-space: normal;
   line-height: 1.25;
+  white-space: normal;
+  word-break: auto-phrase;
 }
 
 tbody tr {
   border-bottom: 1px solid var(--k-line);
   cursor: pointer;
 
-  /* Clear of the navigation band when ↑ and ↓ scroll a row into view. */
-  scroll-margin: calc(var(--shell-nav-height, 44px) + 8px) 0 8px;
+  /* Clear of the navigation band, the headings under it and the tab bar when
+     ↑ and ↓ scroll a row into view. */
+  scroll-margin: calc(var(--shell-nav-height) + 40px) 0 calc(var(--shell-tabs-height) + 8px);
 }
 
 tbody tr:hover {
@@ -194,7 +191,7 @@ tbody tr[aria-current='true'] {
 }
 
 tbody td {
-  padding: 2px 8px;
+  padding: 8px;
   vertical-align: middle;
 }
 
@@ -229,9 +226,9 @@ td.val {
 }
 
 td.val .num {
-  font-size: 13px;
+  font-size: 17px;
   line-height: 1.35;
-  font-weight: 500;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -239,9 +236,9 @@ td.val .num {
 /* A share-of-the-top bar. The order alone loses the gap between 1st and 2nd;
    the bar keeps it visible. */
 td.val .bar {
-  height: 3px;
-  margin-top: 1px;
-  border-radius: 2px;
+  height: 5px;
+  margin-top: 2px;
+  border-radius: 3px;
   background: linear-gradient(to left, var(--k-accent) 0 var(--bar-w, 0%), var(--k-track) var(--bar-w, 0%) 100%);
   opacity: 0.62;
 }
@@ -250,13 +247,10 @@ tbody tr[aria-current='true'] td.val .bar {
   opacity: 1;
 }
 
-td.pic {
-  width: 46px;
-  height: 26px;
-}
-
-td.who-col {
-  overflow: hidden;
+td.pic :deep(.thumbnail) {
+  width: 124px;
+  height: 70px;
+  border-radius: 10px;
 }
 
 td.date,
@@ -264,8 +258,8 @@ th.date {
   text-align: right;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  color: var(--k-text-3);
-  font-size: 11.5px;
+  color: var(--k-text-2);
+  font-size: 12px;
 }
 
 td.name {
@@ -275,34 +269,29 @@ td.name {
 .who {
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--k-text-3);
+  gap: 6px;
+  margin-bottom: 3px;
+  font-size: 12.5px;
+  color: var(--k-text-2);
   line-height: 1.3;
 }
 
-.dot-ch {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex: 0 0 auto;
-  background: var(--who-ch, var(--k-line-2));
-}
-
 .who .nm {
-  color: var(--who-ch, var(--k-text-3));
-  font-weight: 500;
+  color: var(--who-ch, var(--k-text-2));
+  font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .ttl {
-  display: block;
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 500;
   line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .ttl mark {
@@ -317,9 +306,9 @@ td.name {
   display: block;
   width: 100%;
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
-  padding: 8px;
+  padding: 12px;
   border: 0;
   border-top: 1px solid var(--k-line);
   background: var(--k-surface-2);
@@ -333,7 +322,7 @@ td.name {
 
 .pinned {
   position: sticky;
-  bottom: 0;
+  bottom: var(--shell-tabs-height);
   z-index: 3;
   width: 100%;
   display: flex;
@@ -342,7 +331,7 @@ td.name {
   font: inherit;
   font-size: 11.5px;
   text-align: left;
-  padding: 5px 8px;
+  padding: 8px 16px;
   border: 0;
   border-top: 1px solid var(--k-line-2);
   background: var(--k-accent-soft);
@@ -361,5 +350,92 @@ td.name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@container (max-width: 720px) {
+  col.c-rank {
+    width: 34px;
+  }
+
+  col.c-val {
+    width: 66px;
+  }
+
+  col.c-pic {
+    width: 114px;
+  }
+
+  thead th,
+  tbody td {
+    padding-right: 5px;
+    padding-left: 5px;
+  }
+
+  td.val .num {
+    font-size: 14px;
+  }
+
+  td.pic :deep(.thumbnail) {
+    width: 104px;
+    height: 58px;
+  }
+
+  table {
+    font-size: 13px;
+  }
+}
+
+/* A phone, where the title needs the room more than the picture does. */
+@container (max-width: 350px) {
+  col.c-rank {
+    width: 28px;
+  }
+
+  col.c-val {
+    width: 58px;
+  }
+
+  col.c-pic {
+    width: 79px;
+  }
+
+  td.pic :deep(.thumbnail) {
+    width: 72px;
+    height: 41px;
+    border-radius: 7px;
+  }
+
+  .who {
+    gap: 3px;
+    font-size: 11px;
+  }
+
+  .who :deep(.avatar) {
+    width: 15px;
+    height: 15px;
+  }
+
+  /* Whole, on a second line where it has to be. */
+  .who .nm {
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Narrower still, the picture gives its place to the title. */
+@container (max-width: 270px) {
+  col.c-pic {
+    width: 0;
+  }
+
+  thead th:nth-child(3),
+  td.pic {
+    padding: 0;
+  }
+
+  td.pic :deep(.thumbnail) {
+    display: none;
+  }
 }
 </style>

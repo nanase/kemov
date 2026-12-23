@@ -86,7 +86,7 @@ const style = computed(() => ({ width: `${width}px`, height: `${height}px`, minW
   flex: none;
   max-width: none;
   border: 1px solid var(--k-line);
-  border-radius: 2px;
+  border-radius: 6px;
   background: var(--k-track);
   object-fit: cover;
 }

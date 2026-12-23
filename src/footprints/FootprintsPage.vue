@@ -3,6 +3,10 @@ import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from
 
 import SiteShell from '@/shell/SiteShell.vue';
 import UpdatedAt from '@/shell/UpdatedAt.vue';
+import { useDarkTheme } from '@/shell/useDarkTheme';
+import ChipRow from '@/parts/ChipRow.vue';
+import MemberStrip from '@/parts/MemberStrip.vue';
+import SegmentGroup from '@/parts/SegmentGroup.vue';
 import MemberAvatar from '@/parts/MemberAvatar.vue';
 import { formatCount } from '@/lib/numberFormat';
 import { parseQuery } from '@/lib/search';
@@ -22,9 +26,11 @@ import {
   type Filters,
   type StreamModeId,
 } from './model';
+import { monthAt, seasonOf, type Season } from './season';
 import AsideList from './parts/AsideList.vue';
 import PanelDialog from './parts/PanelDialog.vue';
 import RecordDialog from './parts/RecordDialog.vue';
+import SeasonSky from './parts/SeasonSky.vue';
 import TimelineView from './parts/TimelineView.vue';
 import TrailDialog from './parts/TrailDialog.vue';
 import TrailMap from './parts/TrailMap.vue';
@@ -42,7 +48,7 @@ import type { EventKind } from '@/type/api';
 
 const data = useFootprintsData();
 const now = ref(Date.now());
-const dark = ref(false);
+const dark = useDarkTheme();
 const openBundles = ref(new Set<string>());
 // The order and the soon list's reach are how the reader likes the page laid
 // out, so they come back next time. Who, what kind and which streams are
@@ -58,8 +64,6 @@ watch(
   { flush: 'sync' },
 );
 let clock: ReturnType<typeof setInterval> | undefined;
-let themeObserver: MutationObserver | undefined;
-const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
 
 /** How often the clock in the badge and the "now" row are written again. */
 const TICK_MS = 30_000;
@@ -361,16 +365,50 @@ function backToFilters() {
 /** Which side panel the narrow layout has opened, or null. */
 const panel = ref<'soon' | 'ago' | null>(null);
 
-function readPosition() {
-  const names = [...document.querySelectorAll<HTMLElement>('.timeline [data-month]')]
-    .filter((element) => {
-      const box = element.getBoundingClientRect();
+/**
+ * The season the page is drawn in, which follows the month in the middle of
+ * the screen. Null until there is a road to be on, and kept as it was where a
+ * search leaves none.
+ */
+const season = ref<Season | null>(null);
 
-      return box.bottom > 0 && box.top < globalThis.innerHeight;
-    })
-    .map((element) => element.dataset.month ?? '')
-    .filter((month) => month !== '')
+/**
+ * How long the reader has to stay in a season before it is drawn. Scrolling
+ * fast crosses one every few frames, and drawing each of them would pile one
+ * fade on another.
+ */
+const SEASON_SETTLE_MS = 140;
+
+let settling: ReturnType<typeof setTimeout> | undefined;
+let nextSeason: Season | null = null;
+
+function settleSeason(month: string | null) {
+  if (month === null) return;
+
+  const next = seasonOf(month);
+
+  if (season.value === null) season.value = next;
+  if (next === nextSeason) return;
+
+  nextSeason = next;
+  clearTimeout(settling);
+  settling = setTimeout(() => {
+    season.value = next;
+  }, SEASON_SETTLE_MS);
+}
+
+function readPosition() {
+  const boxes = [...document.querySelectorAll<HTMLElement>('.timeline [data-month]')].map((element) => {
+    const { top, bottom } = element.getBoundingClientRect();
+
+    return { month: element.dataset.month ?? '', top, bottom };
+  });
+  const names = boxes
+    .filter((box) => box.bottom > 0 && box.top < globalThis.innerHeight)
+    .map((box) => box.month)
     .sort();
+
+  settleSeason(monthAt(boxes, globalThis.innerHeight / 2));
 
   reading.value = names.length === 0 ? null : { from: names[0]!, to: names[names.length - 1]! };
   readBand();
@@ -427,10 +465,6 @@ function showItem(key: string) {
   });
 }
 
-function readTheme() {
-  dark.value = getComputedStyle(document.documentElement).colorScheme.includes('dark');
-}
-
 /**
  * Where the reader is, read at the next frame.
  *
@@ -456,13 +490,9 @@ function readPositionSoon() {
 watch([timeline, openBundles], readPositionSoon, { flush: 'post' });
 
 onMounted(async () => {
-  readTheme();
   globalThis.addEventListener('keydown', onFindKey);
   globalThis.addEventListener('scroll', readPosition, { passive: true });
   globalThis.addEventListener('resize', readPosition);
-  systemTheme.addEventListener('change', readTheme);
-  themeObserver = new MutationObserver(readTheme);
-  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   clock = setInterval(() => {
     now.value = Date.now();
   }, TICK_MS);
@@ -474,51 +504,37 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   cancelAnimationFrame(positioning);
   clearTimeout(searchTimer);
+  clearTimeout(settling);
   globalThis.removeEventListener('keydown', onFindKey);
   globalThis.removeEventListener('scroll', readPosition);
   globalThis.removeEventListener('resize', readPosition);
   data.stop();
   clearInterval(clock);
-  themeObserver?.disconnect();
-  systemTheme.removeEventListener('change', readTheme);
 });
 </script>
 
 <template>
   <SiteShell page="footprints" title="けもV あしあと">
-    <template #title-aside>
+    <template #backdrop>
+      <SeasonSky :season :dark />
+    </template>
+    <template #nav-aside>
       <UpdatedAt :at="data.fetchedAt.value" :state="updatedState" />
     </template>
 
-    <div class="fp-page">
+    <div class="fp-page" :class="{ dark }" :data-season="season">
       <div class="fp-panel filters">
-        <div class="filter-row">
-          <span class="filter-label">メンバー</span>
-          <div class="chips">
-            <button type="button" class="chip" :aria-pressed="filters.members.size === 0" @click="toggleMember(null)">
-              みんな
-            </button>
-            <button
-              v-for="channel in data.channels.value"
-              :key="channel.channelId"
-              type="button"
-              class="chip with-face"
-              :aria-pressed="filters.members.has(channel.channelId)"
-              @click="toggleMember(channel.channelId)"
-            >
-              <MemberAvatar
-                :src="channel.thumbnailUrl"
-                :name="channel.name"
-                :color="channel.color.key"
-                :size="24"
-                :dark
-              />
-              <span class="chip-name">{{ channel.name }}</span>
-            </button>
-          </div>
+        <div class="filter-row faces">
+          <MemberStrip
+            :channels="data.channels.value"
+            :selected="filters.members"
+            :dark
+            everyone
+            @pick="toggleMember"
+          />
         </div>
 
-        <div class="filter-row">
+        <ChipRow class="filter-row kinds">
           <span class="filter-label">できごと</span>
           <select
             class="picker"
@@ -535,35 +551,34 @@ onBeforeUnmount(() => {
           </select>
 
           <span class="filter-label">配信</span>
-          <span class="segments" role="group" aria-label="配信の見せ方">
-            <button
-              v-for="mode in STREAM_MODES"
-              :key="mode.id"
-              type="button"
-              :aria-pressed="filters.streams === mode.id"
-              @click="filters = { ...filters, streams: mode.id as StreamModeId }"
+          <SegmentGroup
+            :items="STREAM_MODES"
+            :value="filters.streams"
+            label="配信の見せ方"
+            @pick="filters = { ...filters, streams: $event as StreamModeId }"
+          />
+
+          <div class="when">
+            <select
+              class="picker"
+              aria-label="年へ移動"
+              @change="jumpToYear(($event.target as HTMLSelectElement).value)"
             >
-              {{ mode.label }}
+              <option value="">年へ移動</option>
+              <option v-for="year in years" :key="year" :value="String(year)">{{ year }}年</option>
+            </select>
+
+            <button
+              type="button"
+              class="order"
+              @click="filters = { ...filters, order: filters.order === 'asc' ? 'desc' : 'asc' }"
+            >
+              {{ filters.order === 'asc' ? '過去から' : '未来から' }}
             </button>
-          </span>
+          </div>
+        </ChipRow>
 
-          <span class="spacer"></span>
-
-          <select class="picker" aria-label="年へ移動" @change="jumpToYear(($event.target as HTMLSelectElement).value)">
-            <option value="">年へ移動</option>
-            <option v-for="year in years" :key="year" :value="String(year)">{{ year }}年</option>
-          </select>
-
-          <button
-            type="button"
-            class="order"
-            @click="filters = { ...filters, order: filters.order === 'asc' ? 'desc' : 'asc' }"
-          >
-            {{ filters.order === 'asc' ? '過去から' : '未来から' }}
-          </button>
-        </div>
-
-        <div class="filter-row">
+        <div class="filter-row seek">
           <span class="filter-label">さがす</span>
           <label class="search">
             <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
@@ -635,6 +650,7 @@ onBeforeUnmount(() => {
           :terms
           @toggle="toggleBundle"
           @open="openItem"
+          @resized="readPositionSoon"
         />
 
         <aside class="rail">
@@ -826,7 +842,7 @@ onBeforeUnmount(() => {
 .main {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 292px;
-  gap: 22px;
+  gap: 20px;
 
   /* Stretched, not started: the rail has to be as tall as the timeline for
      the trajectory inside it to have anywhere to stick to. */
@@ -842,12 +858,12 @@ onBeforeUnmount(() => {
 }
 
 .side {
-  padding: 10px 12px 12px;
+  padding: 14px 16px 16px;
 }
 
 .side > * + * {
-  margin-top: 10px;
-  padding-top: 10px;
+  margin-top: 14px;
+  padding-top: 14px;
   border-top: 1px solid var(--k-line);
 }
 
@@ -855,8 +871,8 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 28px;
   margin-top: 6px;
-  border: 1px solid var(--k-line);
-  border-radius: 6px;
+  border: 1px solid var(--k-line-2);
+  border-radius: 999px;
   background: var(--k-surface);
   color: var(--k-text-2);
   font: inherit;
@@ -865,7 +881,7 @@ onBeforeUnmount(() => {
 }
 
 .more:hover {
-  border-color: var(--k-line-2);
+  border-color: var(--k-accent);
 }
 
 /* The trajectory and the two buttons under it stay put as the page is read.
@@ -874,13 +890,13 @@ onBeforeUnmount(() => {
 .stuck {
   display: flex;
   position: sticky;
-  top: calc(var(--shell-nav-height, 44px) + 14px);
+  top: calc(var(--shell-nav-height) + 14px);
   flex-direction: column;
   gap: 12px;
 }
 
 .map-card {
-  padding: 10px 12px 12px;
+  padding: 14px 16px 16px;
 }
 
 .map-head {
@@ -893,16 +909,15 @@ onBeforeUnmount(() => {
 
 .map-head h2 {
   margin: 0;
-  color: var(--k-text-2);
-  font-size: 12.5px;
+  font-size: 15px;
   font-weight: 700;
 }
 
 .detail {
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--k-line);
-  border-radius: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--k-line-2);
+  border-radius: 999px;
   background: var(--k-surface);
   color: var(--k-text-2);
   font: inherit;
@@ -911,7 +926,7 @@ onBeforeUnmount(() => {
 }
 
 .detail:hover {
-  border-color: var(--k-line-2);
+  border-color: var(--k-accent);
 }
 
 /* Two places a reader always wants to get back to, kept beside the road
@@ -925,8 +940,9 @@ onBeforeUnmount(() => {
 
 .jump .order {
   justify-content: center;
-  height: 36px;
-  box-shadow: var(--k-shadow);
+  height: 38px;
+  border-color: transparent;
+  box-shadow: var(--k-lift);
 }
 
 /*
@@ -939,7 +955,7 @@ onBeforeUnmount(() => {
 .band {
   position: sticky;
   z-index: 30;
-  bottom: var(--fp-dock, 0);
+  bottom: calc(var(--shell-tabs-height) + var(--fp-dock, 0px));
   height: 0;
 }
 
@@ -1085,12 +1101,10 @@ onBeforeUnmount(() => {
   display: none;
   position: sticky;
   z-index: 31;
-  bottom: 0;
+  bottom: var(--shell-tabs-height);
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  padding: 6px 0 calc(6px + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid var(--k-line);
-  background: var(--k-bg);
+  gap: 8px;
+  padding: 6px 0 8px;
 }
 
 .dock button {
@@ -1098,13 +1112,16 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   min-width: 0;
-  height: 44px;
+  height: 40px;
   padding: 0 4px;
   overflow: hidden;
-  border: 1px solid var(--k-line);
-  border-radius: 8px;
+  border: 0;
+  border-radius: 999px;
+  box-shadow:
+    0 0 0 1px var(--k-line),
+    0 8px 20px -8px rgb(14 31 28 / 45%);
   background: var(--k-surface);
-  color: var(--k-text-2);
+  color: var(--k-text);
   font: inherit;
   font-size: 11.5px;
   font-weight: 600;
@@ -1115,7 +1132,7 @@ onBeforeUnmount(() => {
 }
 
 .dock button:hover {
-  border-color: var(--k-line-2);
+  background: var(--k-sunken);
 }
 
 @container (max-width: 1040px) {
@@ -1133,7 +1150,7 @@ onBeforeUnmount(() => {
   }
 
   .band {
-    --fp-dock: 56px;
+    --fp-dock: 54px;
   }
 
   .band-jump {
@@ -1148,13 +1165,69 @@ onBeforeUnmount(() => {
   }
 }
 
+/* A phone: each button is as wide as its words. */
+@container (max-width: 350px) {
+  .dock {
+    grid-template-columns: repeat(3, auto);
+  }
+
+  .band-in,
+  .band-jump {
+    gap: 4px;
+  }
+
+  .band-in {
+    padding: 0 5px;
+  }
+
+  .band-open {
+    gap: 5px;
+    padding: 0 1px;
+  }
+
+  .band-item {
+    padding-left: 5px;
+  }
+
+  .band-go {
+    margin-left: 0;
+    padding: 0 6px;
+  }
+
+  .band-jump {
+    padding-left: 4px;
+  }
+
+  .band-b {
+    padding: 0 7px;
+  }
+}
+
+@container (max-width: 280px) {
+  .dock {
+    gap: 4px;
+  }
+
+  .dock button {
+    font-size: 11px;
+  }
+}
+
+@container (max-width: 220px) {
+  .dock button {
+    padding: 0 2px;
+    font-size: 9px;
+  }
+}
+
 .filters {
   /* The width every row's own label takes, which the note under the search
      field lines up with too. */
   --fp-label: 4em;
 
-  padding: 4px 14px;
+  padding: 8px 18px 6px;
   margin-bottom: 8px;
+  scroll-margin-top: calc(var(--shell-nav-height) + 8px);
 }
 
 .filter-row {
@@ -1167,54 +1240,13 @@ onBeforeUnmount(() => {
 }
 
 .filter-row + .filter-row {
-  border-top: 1px dotted var(--k-line-2);
+  border-top: 1px solid var(--k-line);
 }
 
 .filter-label {
   flex: none;
-  color: var(--k-text-3);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.chips {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-
-.chip {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--k-line);
-  border-radius: 999px;
-  background: var(--k-surface);
   color: var(--k-text-2);
-  font: inherit;
-  font-size: 12.5px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.chip.with-face {
-  padding-left: 3px;
-}
-
-.chip:hover {
-  border-color: var(--k-line-2);
-}
-
-/* The chosen state is the border and the ground, never the member's own
-   colour: that colour tells people apart and says nothing else (#140). */
-.chip[aria-pressed='true'] {
-  border-color: var(--k-accent);
-  background: var(--k-accent-soft);
-  color: var(--k-text);
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1222,9 +1254,9 @@ onBeforeUnmount(() => {
 .order {
   height: 32px;
   max-width: 100%;
-  padding: 0 10px;
-  border: 1px solid var(--k-line);
-  border-radius: 6px;
+  padding: 0 14px;
+  border: 1px solid var(--k-line-2);
+  border-radius: 999px;
   background: var(--k-surface);
   color: var(--k-text);
   font: inherit;
@@ -1234,41 +1266,19 @@ onBeforeUnmount(() => {
 
 .picker:hover,
 .order:hover {
-  border-color: var(--k-line-2);
+  border-color: var(--k-accent);
 }
 
-.segments {
-  display: inline-flex;
-  overflow: hidden;
-  border: 1px solid var(--k-line);
-  border-radius: 6px;
-  background: var(--k-surface);
-}
-
-.segments button {
-  height: 30px;
-  padding: 0 11px;
-  border: 0;
-  background: none;
-  color: var(--k-text-2);
-  font: inherit;
-  font-size: 12.5px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.segments button + button {
-  border-left: 1px solid var(--k-line);
-}
-
-.segments button[aria-pressed='true'] {
-  background: var(--k-accent);
-  color: var(--k-on-accent);
-  font-weight: 600;
-}
-
-.spacer {
+.faces > * {
   flex: 1;
+}
+
+/* Kept together, so that neither goes to a line of its own. */
+.when {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  margin-left: auto;
 }
 
 /* Each row's own label is as wide as the longest of them, so that what
@@ -1288,7 +1298,7 @@ onBeforeUnmount(() => {
 
 .search svg {
   position: absolute;
-  left: 10px;
+  left: 13px;
   color: var(--k-text-3);
   pointer-events: none;
 }
@@ -1296,10 +1306,10 @@ onBeforeUnmount(() => {
 .search-input {
   box-sizing: border-box;
   width: 100%;
-  height: 34px;
-  padding: 0 34px 0 32px;
+  height: 36px;
+  padding: 0 36px 0 37px;
   border: 1px solid var(--k-line-2);
-  border-radius: 8px;
+  border-radius: 999px;
   background: var(--k-surface);
   color: var(--k-text);
   font: inherit;
@@ -1317,7 +1327,7 @@ onBeforeUnmount(() => {
 
 .search-clear {
   position: absolute;
-  right: 4px;
+  right: 5px;
   width: 26px;
   height: 26px;
   border: 0;
@@ -1380,9 +1390,35 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-@container (max-width: 620px) {
+@container (max-width: 720px) {
   .filters {
-    padding: 2px 10px;
+    display: flex;
+    flex-direction: column;
+    padding: 4px 12px;
+  }
+
+  /* What is typed comes first, where the faces and the rest scroll sideways. */
+  .filter-row.seek {
+    order: -1;
+    border-top: 0;
+  }
+
+  .faces {
+    padding-top: 0;
+  }
+
+  .filter-row.kinds {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+
+  .seek > .filter-label,
+  .kinds > .filter-label:first-child {
+    display: none;
+  }
+
+  .search-hidden {
+    padding-left: 0;
   }
 
   .search {
@@ -1391,20 +1427,6 @@ onBeforeUnmount(() => {
   }
 
   .search-key {
-    display: none;
-  }
-
-  .chip-name {
-    display: none;
-  }
-
-  .chip.with-face {
-    justify-content: center;
-    width: 30px;
-    padding: 0 3px;
-  }
-
-  .spacer {
     display: none;
   }
 }

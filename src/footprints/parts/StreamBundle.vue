@@ -227,10 +227,10 @@ onBeforeUnmount(() => clearTimeout(timer));
 .bundle {
   align-self: start;
   min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--k-line);
-  border-radius: 8px;
+  padding: 10px 14px;
+  border-radius: var(--k-radius);
   background: var(--k-sunken);
+  box-shadow: var(--k-lift);
 }
 
 .bundle.foldable {
@@ -252,10 +252,10 @@ onBeforeUnmount(() => clearTimeout(timer));
 .head.open {
   position: sticky;
   z-index: 2;
-  top: calc(var(--shell-nav-height, 44px) + 6px);
-  margin: -8px -10px 0;
-  padding: 8px 10px 0;
-  border-radius: 8px 8px 0 0;
+  top: calc(var(--shell-nav-height) + 6px);
+  margin: -10px -14px 0;
+  padding: 10px 14px 0;
+  border-radius: var(--k-radius) var(--k-radius) 0 0;
   background: var(--k-sunken);
   box-shadow: 0 1px 0 var(--k-line);
 }
@@ -283,9 +283,9 @@ onBeforeUnmount(() => clearTimeout(timer));
   margin-left: auto;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 50%;
   background: none;
-  color: var(--k-text-3);
+  color: var(--k-text-2);
   cursor: pointer;
 }
 
@@ -315,9 +315,9 @@ onBeforeUnmount(() => clearTimeout(timer));
   grid-template-columns: 76px minmax(0, 1fr);
   gap: 8px;
   align-items: center;
-  padding: 3px;
+  padding: 4px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 10px;
   background: none;
   color: var(--k-text);
   font: inherit;
@@ -334,7 +334,7 @@ onBeforeUnmount(() => clearTimeout(timer));
   display: block;
   width: 100%;
   border: 1px solid var(--k-line);
-  border-radius: 3px;
+  border-radius: 6px;
   background: var(--k-track);
   aspect-ratio: 16 / 9;
   object-fit: cover;
@@ -358,7 +358,7 @@ onBeforeUnmount(() => clearTimeout(timer));
 .row-title {
   display: -webkit-box;
   overflow: hidden;
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.4;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
@@ -423,8 +423,8 @@ onBeforeUnmount(() => clearTimeout(timer));
 }
 
 .meta .fp-tag {
-  height: 17px;
-  padding: 0 5px;
+  height: 18px;
+  padding: 0 8px;
   font-size: 10.5px;
 }
 
@@ -441,6 +441,17 @@ onBeforeUnmount(() => clearTimeout(timer));
   .row {
     grid-template-columns: 36px 60px minmax(0, 1fr);
     gap: 6px;
+  }
+}
+
+/* A phone with the text enlarged: the words go under the picture. */
+@container (max-width: 240px) {
+  .row {
+    grid-template-columns: 36px minmax(0, 1fr);
+  }
+
+  .row > :last-child {
+    grid-column: 1 / -1;
   }
 }
 
