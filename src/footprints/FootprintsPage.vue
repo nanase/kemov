@@ -650,6 +650,7 @@ onBeforeUnmount(() => {
           :terms
           @toggle="toggleBundle"
           @open="openItem"
+          @resized="readPositionSoon"
         />
 
         <aside class="rail">

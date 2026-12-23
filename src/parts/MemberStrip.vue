@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useTemplateRef } from 'vue';
+import { useTemplateRef, watch } from 'vue';
 
 import { memberColor } from '@/lib/memberColor';
 import { useDragScroll } from '@/shell/useDragScroll';
@@ -34,7 +34,21 @@ const {
 const emit = defineEmits<{ pick: [channelId: string | null] }>();
 
 const row = useTemplateRef<HTMLElement>('row');
-const { dragging, fadeLeft, fadeRight } = useDragScroll(row);
+const { dragging, fadeLeft, fadeRight, revealItem } = useDragScroll(row);
+
+// A member can be chosen from outside the row as well - by going back to a
+// page read before - and be out of sight in it. One taken away moves nothing:
+// the reader is looking at the one they pressed.
+watch(
+  () => selected,
+  (now, before) => {
+    const at = channels.findIndex(({ channelId }) => now.has(channelId) && !before.has(channelId));
+    const button = at === -1 ? undefined : row.value?.querySelectorAll('[data-member]')[at];
+
+    if (button) revealItem(button);
+  },
+  { flush: 'post' },
+);
 </script>
 
 <template>
@@ -53,6 +67,7 @@ const { dragging, fadeLeft, fadeRight } = useDragScroll(row);
       v-for="channel in channels"
       :key="channel.channelId"
       type="button"
+      data-member
       :aria-pressed="selected.has(channel.channelId)"
       :style="{ '--ring': memberColor(channel.color.key, dark) }"
       @click="emit('pick', channel.channelId)"

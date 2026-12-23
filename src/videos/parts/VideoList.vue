@@ -422,4 +422,20 @@ td.name {
     overflow-wrap: anywhere;
   }
 }
+
+/* Narrower still, the picture gives its place to the title. */
+@container (max-width: 270px) {
+  col.c-pic {
+    width: 0;
+  }
+
+  thead th:nth-child(3),
+  td.pic {
+    padding: 0;
+  }
+
+  td.pic :deep(.thumbnail) {
+    display: none;
+  }
+}
 </style>

@@ -388,6 +388,20 @@ select {
   }
 }
 
+/* Narrower still, the picture gives its place to the title. */
+@container (max-width: 270px) {
+  .columns,
+  .row {
+    grid-template-columns: 20px minmax(0, 1fr) 50px;
+    gap: 5px;
+  }
+
+  .columns > :nth-child(2),
+  .row > :nth-child(2) {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .go {
     transition: none;

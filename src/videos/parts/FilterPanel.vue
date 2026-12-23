@@ -553,4 +553,15 @@ function clearQuery() {
     padding-inline: 12px;
   }
 }
+
+/* Narrower still, the field takes a line of its own. */
+@container (max-width: 280px) {
+  .findbar {
+    flex-wrap: wrap;
+  }
+
+  .field {
+    flex-basis: 100%;
+  }
+}
 </style>

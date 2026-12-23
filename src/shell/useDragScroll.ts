@@ -113,6 +113,12 @@ export function useDragScroll(scroller: Ref<HTMLElement | null>) {
     updateFades();
   }
 
+  /** Scrolls `item` clear of the faded edges, if the row is long enough to have them. */
+  function revealItem(item: Element) {
+    const el = scroller.value;
+    if (el && overflows(el)) reveal(item, EDGE_FADE);
+  }
+
   function onPointerDown(event: PointerEvent) {
     swallowClick = false;
     const el = scroller.value;
@@ -214,5 +220,5 @@ export function useDragScroll(scroller: Ref<HTMLElement | null>) {
     el.removeEventListener('scroll', updateFades);
   });
 
-  return { fadeLeft, fadeRight, dragging };
+  return { fadeLeft, fadeRight, dragging, revealItem };
 }

@@ -95,4 +95,17 @@ const { total, period } = defineProps<{
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* A phone with the text enlarged: smaller first, and then one to a line. */
+@container (max-width: 280px) {
+  .value {
+    font-size: 17px;
+  }
+}
+
+@container (max-width: 250px) {
+  .totals {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 </style>

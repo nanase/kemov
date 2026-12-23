@@ -1869,6 +1869,24 @@ function snippetText(text: string): string {
     margin-left: auto;
   }
 
+  /* A phone on its side. Both sheets come up as far as they can, and the head
+     scrolls away with the rest: kept in place, it would leave what is under it
+     no height to be read in. */
+  @media (height <= 420px) {
+    .gm .sheet > .panel,
+    .gm[data-sheet='song'] .s2 > .side {
+      --gm-sheet-top: calc(var(--shell-nav-height) + 8px);
+
+      overflow: hidden auto;
+      overscroll-behavior: contain;
+    }
+
+    .gm .sheet .pb {
+      flex: none;
+      overflow: visible;
+    }
+  }
+
   .gm .crumb {
     display: block;
     min-width: 0;

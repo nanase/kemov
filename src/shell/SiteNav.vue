@@ -239,6 +239,12 @@ onBeforeUnmount(() => observer?.disconnect());
   }
 }
 
+@container (max-width: 180px) {
+  .site-nav {
+    gap: 2px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .site-nav::after {
     transition: none;
@@ -289,6 +295,16 @@ onBeforeUnmount(() => observer?.disconnect());
   .site-nav .nav-button {
     width: 25px;
     height: 25px;
+  }
+}
+
+/* Two pages put buttons of their own beside the age, which is left too little
+   room to be read otherwise. At this width the text is drawn at twice its size,
+   and so is the button. */
+@container (max-width: 180px) {
+  .site-nav .nav-button {
+    width: 22px;
+    height: 22px;
   }
 }
 </style>

@@ -511,4 +511,21 @@ const seriesItems = SERIES.map((s) => ({
     font-size: 19px;
   }
 }
+
+/* A phone with the text enlarged: smaller first, and then one to a line. */
+@container (max-width: 280px) {
+  .figure {
+    padding-inline: 10px;
+  }
+
+  .figure .value {
+    font-size: 17px;
+  }
+}
+
+@container (max-width: 250px) {
+  .figures {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 </style>

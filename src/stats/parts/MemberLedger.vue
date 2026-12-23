@@ -543,4 +543,31 @@ tfoot tr[data-selected] td {
     padding-right: 10px;
   }
 }
+
+/* Narrower still, the names take all of it, and then the faces' place too. */
+@container (max-width: 270px) {
+  col.c-spark {
+    width: 6px;
+  }
+
+  td.c-spark {
+    padding: 0;
+  }
+
+  td.c-spark > :not(.pick),
+  thead th.h-spark > * {
+    display: none;
+  }
+}
+
+@container (max-width: 220px) {
+  .who {
+    grid-template-columns: 4px minmax(0, 1fr);
+  }
+
+  .who :deep(.avatar),
+  .no-avatar {
+    display: none;
+  }
+}
 </style>

@@ -52,6 +52,9 @@ const root = useTemplateRef<HTMLElement>('root');
 const stampId = useId();
 const pinned = ref(false);
 
+/** Put away with Escape, until the badge is pointed at, focused or pressed again. */
+const dismissed = ref(false);
+
 function pin(on: boolean) {
   pinned.value = on;
   document.removeEventListener('pointerdown', onOutside, true);
@@ -62,8 +65,25 @@ function onOutside(event: PointerEvent) {
   if (!root.value?.contains(event.target as Node)) pin(false);
 }
 
+function press() {
+  dismissed.value = false;
+  pin(!pinned.value);
+}
+
+// On the document, because one shown by pointing at it has no focus to send
+// the key to.
+function onKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return;
+
+  pin(false);
+  dismissed.value = true;
+}
+
+onMounted(() => document.addEventListener('keydown', onKeydown));
+
 onBeforeUnmount(() => {
   clearInterval(timer);
+  document.removeEventListener('keydown', onKeydown);
   document.removeEventListener('pointerdown', onOutside, true);
 });
 
@@ -84,13 +104,19 @@ const datetime = computed(() => (hasInstant.value ? new Date(at!).toISOString() 
 </script>
 
 <template>
-  <span ref="root" class="updated-at" :class="[`state-${state}`, { pulse, pinned }]" :data-freshness="freshness">
+  <span
+    ref="root"
+    class="updated-at"
+    :class="[`state-${state}`, { pulse, pinned, dismissed }]"
+    :data-freshness="freshness"
+  >
     <button
       type="button"
       class="badge"
       :aria-describedby="hasInstant ? stampId : undefined"
-      @click="pin(!pinned)"
-      @keydown.esc="pin(false)"
+      @click="press"
+      @focus="dismissed = false"
+      @pointerenter="dismissed = false"
     >
       <span class="dot" aria-hidden="true"></span>
       <b class="age">{{ ageText }}</b>
@@ -169,12 +195,12 @@ const datetime = computed(() => (hasInstant.value ? new Date(at!).toISOString() 
 }
 
 .pinned .stamp,
-.badge:focus-visible + .stamp {
+.updated-at:not(.dismissed) .badge:focus-visible + .stamp {
   visibility: visible;
 }
 
 @media (hover: hover) {
-  .badge:hover + .stamp {
+  .updated-at:not(.dismissed) .badge:hover + .stamp {
     visibility: visible;
   }
 }
@@ -261,6 +287,16 @@ const datetime = computed(() => (hasInstant.value ? new Date(at!).toISOString() 
     overflow: hidden;
     font-size: 11px;
     text-overflow: ellipsis;
+  }
+}
+
+@container (max-width: 180px) {
+  .badge {
+    padding: 0 3px;
+  }
+
+  .age {
+    font-size: 10px;
   }
 }
 

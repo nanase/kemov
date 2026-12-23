@@ -46,7 +46,12 @@ const {
   terms?: readonly SearchTerm[];
 }>();
 
-const emit = defineEmits<{ toggle: [key: string]; open: [key: string] }>();
+const emit = defineEmits<{
+  toggle: [key: string];
+  open: [key: string];
+  /** A month took another height, which can put another one before the reader without any scroll. */
+  resized: [];
+}>();
 
 const root = useTemplateRef<HTMLDivElement>('root');
 const spans = ref<PlacedSpan[]>([]);
@@ -233,6 +238,7 @@ function onSizes(entries: ResizeObserverEntry[]) {
   const delta = compensation(changes, 0);
 
   if (delta !== 0) globalThis.scrollBy(0, delta);
+  if (changes.some(({ before, after }) => before !== after)) emit('resized');
 }
 
 /**
