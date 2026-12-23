@@ -226,13 +226,19 @@ export function getPropertyName(property: VideoProperty): string {
   }
 }
 
-/** A duration in seconds, written the way a video length is read. */
+/**
+ * A duration in seconds, written the way a video length is read.
+ *
+ * The hours run past 24 rather than turning into days: the member page writes
+ * the sum of ninety days of streams with this, and dayjs's own `H` is only
+ * what is left over once the days are taken out (#341).
+ */
 export function formatDuration(seconds: number | null | undefined): string {
   if (!seconds) return '00:00';
 
-  return seconds < 3600
-    ? dayjs.duration(seconds, 'seconds').format('mm:ss')
-    : dayjs.duration(seconds, 'seconds').format('H:mm:ss');
+  const rest = dayjs.duration(seconds, 'seconds').format('mm:ss');
+
+  return seconds < 3600 ? rest : `${Math.floor(seconds / 3600)}:${rest}`;
 }
 
 export function formatProperty(property: VideoProperty, value: number | undefined): string {

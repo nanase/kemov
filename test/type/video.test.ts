@@ -162,6 +162,14 @@ describe('formatDuration', () => {
     expect(formatDuration(3723)).toEqual('1:02:03');
   });
 
+  // The sum of ninety days of streams is written with this too (#341).
+  test('keeps counting hours past a day', () => {
+    expect(formatDuration(86_399)).toEqual('23:59:59');
+    expect(formatDuration(86_400)).toEqual('24:00:00');
+    expect(formatDuration(192_887)).toEqual('53:34:47');
+    expect(formatDuration(3_600_000)).toEqual('1000:00:00');
+  });
+
   test('a length that was not collected reads as zero rather than as nothing', () => {
     expect(formatDuration(null)).toEqual('00:00');
     expect(formatDuration(undefined)).toEqual('00:00');
