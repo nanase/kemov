@@ -145,13 +145,12 @@ watch(
   },
 );
 
-watch(
-  () => row,
-  () => {
-    chosen.value = null;
-    pointed.value = null;
-  },
-);
+// The months are told by their place among the ones drawn, which is another
+// month once those are others.
+watch([() => row, () => active.from, () => active.to], () => {
+  chosen.value = null;
+  pointed.value = null;
+});
 </script>
 
 <template>

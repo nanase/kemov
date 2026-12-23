@@ -228,6 +228,20 @@ describe('the monthly panel of the member page', () => {
     panel.unmount();
   });
 
+  // The end of activity can arrive with the channels while the months stay as they were.
+  test('goes back to the newest month when the months drawn are others, and not before', async () => {
+    const panel = mountPanel();
+
+    await panel.findAll('.months button')[2]!.trigger('click');
+    await panel.setProps({ active: { from: 1, to: 5 } });
+    expect(panel.find('.mv-read').text()).toContain('2026-01');
+
+    await panel.setProps({ active: { from: 1, to: 3 } });
+    expect(panel.find('.mv-read').text()).toContain('2025-11');
+    expect(panel.findAll('.months button[tabindex="0"]')).toHaveLength(1);
+    panel.unmount();
+  });
+
   test('moves by key from the month that has the focus, wherever the pointer is', async () => {
     const panel = mountPanel();
     const chart = panel.findComponent(MonthBars);
