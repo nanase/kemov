@@ -5,6 +5,7 @@ import { formatCount } from '@/lib/numberFormat';
 import SegmentGroup from '@/parts/SegmentGroup.vue';
 import SiteShell from '@/shell/SiteShell.vue';
 import UpdatedAt from '@/shell/UpdatedAt.vue';
+import { useDarkTheme } from '@/shell/useDarkTheme';
 import { zoomOf } from '@/shell/textSize';
 import type { VideoType } from '@/type/api';
 import type { VideoProperty } from '@/type/video';
@@ -124,7 +125,7 @@ const selectedId = ref<string | null>(videoIdFromPath(window.location.pathname))
 const recordId = ref<string | null>(selectedId.value);
 const lightboxOpen = ref(false);
 const sheetOpen = ref(false);
-const dark = ref(false);
+const dark = useDarkTheme();
 const now = ref(Date.now());
 let clock: ReturnType<typeof setInterval> | undefined;
 
@@ -311,11 +312,28 @@ function showRecord() {
  */
 function selectVideo(videoId: string, later = false) {
   selectedId.value = videoId;
-  if (narrow.value) sheetOpen.value = true;
+  if (narrow.value) openSheet();
   if (!later) return showRecord();
 
   clearTimeout(recordTimer);
   recordTimer = setTimeout(showRecord, RECORD_DELAY_MS);
+}
+
+/**
+ * Lays the record over the list, with its head just under the navigation. The
+ * record is as tall as the window and cannot leave the list, so near either
+ * end of the list it sits too low or too high, and the page is moved by the
+ * difference.
+ */
+function openSheet() {
+  const sheet = recordLeaf.value;
+
+  sheetOpen.value = true;
+  if (sheet === null) return;
+
+  const off = sheet.getBoundingClientRect().top - parseFloat(getComputedStyle(sheet).top) * zoomOf(sheet);
+
+  if (Math.abs(off) > 1) window.scrollBy({ top: off, behavior: 'instant' });
 }
 
 function onArrowKeyUp(event: KeyboardEvent) {
@@ -424,6 +442,7 @@ function onArrowKey(event: KeyboardEvent) {
 
 /** #135's own width steps: 860px folds the record behind the list, 1000px switches to a taller list. */
 const root = useTemplateRef<HTMLElement>('root');
+const recordLeaf = useTemplateRef<HTMLElement>('recordLeaf');
 const narrow = ref(false);
 const wide = ref(true);
 
@@ -434,13 +453,6 @@ function measure(width: number) {
 }
 
 let resizeObserver: ResizeObserver | undefined;
-
-function readTheme() {
-  dark.value = getComputedStyle(document.documentElement).colorScheme.includes('dark');
-}
-
-const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
-let themeObserver: MutationObserver | undefined;
 
 /**
  * The URL always reflects the current state, in place: `replaceState` rather
@@ -470,15 +482,10 @@ watch(
   { deep: true },
 );
 
-/** The tab's own title, distinct from the page's visible one (#136: no name on screen). */
+/** The tab's own title, distinct from the page's own heading (#136 keeps the name off the page). */
 const tabTitle = computed(() => (recordRow.value === null ? undefined : videoPageTitle(recordRow.value.title)));
 
 onMounted(async () => {
-  readTheme();
-  systemTheme.addEventListener('change', readTheme);
-  themeObserver = new MutationObserver(readTheme);
-  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-
   clock = setInterval(() => {
     now.value = Date.now();
   }, 30_000);
@@ -487,9 +494,12 @@ onMounted(async () => {
   window.addEventListener('keyup', onArrowKeyUp);
 
   if (root.value && typeof ResizeObserver !== 'undefined') {
+    // The shell is what the container queries below measure.
+    const shell = root.value.closest('.site-shell') ?? root.value;
+
     resizeObserver = new ResizeObserver((entries) => measure(entries[0]!.contentRect.width));
-    resizeObserver.observe(root.value);
-    measure(root.value.getBoundingClientRect().width / zoomOf(root.value));
+    resizeObserver.observe(shell);
+    measure(shell.getBoundingClientRect().width / zoomOf(shell));
   }
 
   await data.start();
@@ -502,17 +512,13 @@ onBeforeUnmount(() => {
   window.removeEventListener('keyup', onArrowKeyUp);
   clearTimeout(recordTimer);
   resizeObserver?.disconnect();
-  themeObserver?.disconnect();
-  systemTheme.removeEventListener('change', readTheme);
 });
 </script>
 
 <template>
   <SiteShell page="videos" title="けもV 配信・動画" :tab-title="tabTitle">
-    <template #title-aside>
-      <span class="stamp-wrap" :data-freshness="updatedState === 'ok' ? freshness : undefined">
-        <UpdatedAt :at="data.channelsFetchedAt.value" :state="updatedState" />
-      </span>
+    <template #nav-aside>
+      <UpdatedAt :at="data.channelsFetchedAt.value" :state="updatedState" :freshness />
     </template>
 
     <div ref="root" class="videos">
@@ -567,7 +573,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="leaf right" aria-label="選んだ 1 本の記録">
+        <div ref="recordLeaf" class="leaf right" aria-label="選んだ 1 本の記録">
           <div class="leafhead">
             <span class="tag">記録</span>
             <span class="count">{{ recordRow ? `${scopeName(kind, period)}のうちの順位` : '' }}</span>
@@ -609,41 +615,14 @@ onBeforeUnmount(() => {
 <style scoped>
 .videos {
   display: grid;
-  gap: 10px;
-}
-
-.stamp-wrap {
-  display: inline-flex;
-  align-items: center;
-}
-
-/* The three freshness steps (see @/stats/model.ts's freshnessOf). The badge itself only
-   knows how old the numbers are, not what this page counts as late, so the
-   steps are coloured from here - the same rule /stats/ follows for its own
-   badge. */
-.stamp-wrap[data-freshness='warn'] :deep(.updated-at .dot),
-.stamp-wrap[data-freshness='warn'] :deep(.updated-at .age) {
-  color: var(--k-caution);
-}
-
-.stamp-wrap[data-freshness='warn'] :deep(.updated-at .dot) {
-  background: var(--k-caution);
-}
-
-.stamp-wrap[data-freshness='bad'] :deep(.updated-at .dot),
-.stamp-wrap[data-freshness='bad'] :deep(.updated-at .age) {
-  color: var(--k-warn);
-}
-
-.stamp-wrap[data-freshness='bad'] :deep(.updated-at .dot) {
-  background: var(--k-warn);
+  gap: 12px;
 }
 
 .spread {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 380px;
-  gap: 10px;
-  position: relative;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 14px;
+  align-items: start;
 }
 
 .leaf {
@@ -651,10 +630,12 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   background: var(--k-surface);
-  border: 1px solid var(--k-line);
-  border-radius: 8px;
-  box-shadow: var(--k-shadow);
-  overflow: hidden;
+  border-radius: var(--k-radius);
+  box-shadow: var(--k-lift);
+
+  /* Not `hidden`, which would keep the list's headings from staying under the
+     navigation as the page scrolls. */
+  overflow: clip;
 }
 
 .leafhead {
@@ -665,26 +646,24 @@ onBeforeUnmount(() => {
 
   /* The list's head holds the order buttons and the record's does not; both
      are this tall so the two leaves still start their rows level. */
-  min-height: 33px;
-  padding: 6px 12px;
+  min-height: 40px;
+  padding: 7px 16px;
   border-bottom: 1px solid var(--k-line);
-  background: var(--k-surface-2);
 }
 
 .leafhead .tag {
-  color: var(--k-text-3);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  color: var(--k-text);
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .leafhead .count {
-  font-size: 11.5px;
-  color: var(--k-text-3);
+  font-size: 12px;
+  color: var(--k-text-2);
   font-variant-numeric: tabular-nums;
 }
 
-.leaf .scroll {
+.leaf.right .scroll {
   overflow: hidden auto;
   flex: 1 1 auto;
   min-height: 0;
@@ -692,12 +671,12 @@ onBeforeUnmount(() => {
 }
 
 .leafhead .order {
-  margin: -3px 0 -3px auto;
+  margin-left: auto;
 }
 
 .leafhead .order :deep(button) {
-  padding: 1px 8px;
-  font-size: 11.5px;
+  padding: 3px 12px;
+  font-size: 12px;
 }
 
 /* The record stays beside whichever row was picked, however far down the
@@ -711,41 +690,48 @@ onBeforeUnmount(() => {
 }
 
 .leaf.right .scroll {
-  padding: 10px 12px 14px;
+  padding: 14px 16px 18px;
 }
 
 .closerec {
   display: none;
 }
 
-/* Below 1000px the list drops its 配信者/公開 columns (js-driven, see
+/* Below 1000px the list drops its 公開 column (js-driven, see
    `measure()`); the spread itself keeps two columns until 860px. */
 @container (max-width: 1000px) {
   .spread {
-    grid-template-columns: minmax(0, 1fr) 330px;
+    grid-template-columns: minmax(0, 1fr) 320px;
   }
 }
 
 /* Below 860px the record covers the list instead of sitting beside it - the
-   same fold `/stats/` uses for its own two-leaf layout. */
+   same fold `/stats/` uses for its own two-leaf layout. Both sit in the one
+   cell, so the record stays on screen however far down the list is read. */
 @container (max-width: 860px) {
   .spread {
     grid-template-columns: minmax(0, 1fr);
-    height: 560px;
+
+    /* The record waits off the right edge, which must not widen the page. */
+    overflow-x: clip;
+    overflow-clip-margin: var(--shell-pad-x);
   }
 
   .leaf.left,
   .leaf.right {
-    height: 100%;
+    grid-area: 1 / 1;
+  }
+
+  .leaf.left {
+    align-self: stretch;
   }
 
   .leaf.right {
-    position: absolute;
-    inset: 0;
-    align-self: stretch;
-    max-height: none;
+    top: calc(var(--shell-nav-height) + 8px);
     z-index: 6;
-    transform: translateX(100%);
+    height: calc(100vh / var(--k-zoom, 1) - var(--shell-nav-height) - var(--shell-tabs-height) - 16px);
+    max-height: none;
+    transform: translateX(110%);
     visibility: hidden;
     transition:
       transform 0.22s ease,
@@ -762,9 +748,9 @@ onBeforeUnmount(() => {
     margin-left: auto;
     font: inherit;
     font-size: 11.5px;
-    padding: 3px 9px;
+    padding: 5px 14px;
     border: 1px solid var(--k-line-2);
-    border-radius: 5px;
+    border-radius: 999px;
     background: var(--k-surface);
     color: var(--k-text-2);
     cursor: pointer;

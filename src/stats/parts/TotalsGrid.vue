@@ -36,32 +36,33 @@ const { total, period } = defineProps<{
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1px;
   overflow: hidden;
-  border: 1px solid var(--k-line);
-  border-radius: 8px;
+  border-radius: var(--k-radius);
+  box-shadow: var(--k-lift);
   background: var(--k-line);
 }
 
 .totals > div {
   display: grid;
   gap: 1px;
-  padding: 7px 10px;
+  padding: 11px 14px;
   background: var(--k-surface);
 }
 
 .key {
   color: var(--k-text-3);
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
+  font-size: 11.5px;
 }
 
 .value {
-  font-size: 15px;
-  font-weight: 500;
+  color: var(--k-figure);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.35;
 }
 
 .change {
-  min-height: 16px;
-  font-size: 11px;
+  min-height: 18px;
+  font-size: 12px;
 }
 
 .change[data-sign='pos'] {
@@ -74,6 +75,19 @@ const { total, period } = defineProps<{
 
 .change[data-sign='zero'] {
   color: var(--k-line-2);
+}
+
+/* Four across half the page, where the figures shrink with it to stay whole. */
+@container (min-width: 901px) {
+  .value {
+    font-size: clamp(14px, 1.6cqw, 20px);
+  }
+}
+
+@container (max-width: 1120px) {
+  .totals > div {
+    padding-inline: 10px;
+  }
 }
 
 @container (max-width: 560px) {

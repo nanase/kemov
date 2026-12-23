@@ -375,8 +375,7 @@ onBeforeUnmount(() => globalThis.removeEventListener('keydown', onKeydown));
   width: min(920px, 100%);
   max-height: calc(100vh / var(--k-zoom, 1) - 60px);
   overflow: auto;
-  border: 1px solid var(--k-line);
-  border-radius: 8px;
+  border-radius: var(--k-radius);
   background: var(--k-surface);
   box-shadow: 0 24px 60px -24px rgb(0 0 0 / 55%);
 }
@@ -390,7 +389,7 @@ onBeforeUnmount(() => globalThis.removeEventListener('keydown', onKeydown));
   align-items: center;
   padding: 8px 10px 8px 16px;
   border-bottom: 1px solid var(--k-line);
-  background: var(--k-surface-2);
+  background: var(--k-surface);
 }
 
 .kinds {
@@ -412,7 +411,7 @@ onBeforeUnmount(() => globalThis.removeEventListener('keydown', onKeydown));
   width: 30px;
   height: 30px;
   border: 1px solid var(--k-line-2);
-  border-radius: 6px;
+  border-radius: 50%;
   background: var(--k-surface);
   color: var(--k-text-2);
   font: inherit;
@@ -456,7 +455,9 @@ onBeforeUnmount(() => globalThis.removeEventListener('keydown', onKeydown));
   aspect-ratio: 16 / 9;
 }
 
-.frame img,
+/* The picture alone: a member's face in `.stand-in` is an image too, and its
+   own stand-in has that class as well. */
+.frame > img,
 .frame .thumb-fallback {
   display: block;
   width: 100%;
@@ -464,13 +465,11 @@ onBeforeUnmount(() => globalThis.removeEventListener('keydown', onKeydown));
   object-fit: cover;
 }
 
-/* Only the fallback takes its box's corners: `.frame img` also reaches the
-   member faces in `.stand-in`, whose own circle a radius here would square. */
 .frame .thumb-fallback {
   border-radius: inherit;
 }
 
-.stand-in {
+.frame > .stand-in {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -592,15 +591,14 @@ onBeforeUnmount(() => globalThis.removeEventListener('keydown', onKeydown));
   align-items: center;
   margin-top: 12px;
   padding: 8px 10px;
-  border: 1px solid var(--k-line);
-  border-radius: 6px;
-  background: var(--k-sunken);
+  border-radius: 12px;
+  background: var(--k-pill);
   color: var(--k-text);
   text-decoration: none;
 }
 
 .linked:hover {
-  border-color: var(--k-accent);
+  background: var(--k-accent-soft);
 }
 
 .linked img,
@@ -639,10 +637,10 @@ onBeforeUnmount(() => globalThis.removeEventListener('keydown', onKeydown));
 .act {
   display: inline-flex;
   align-items: center;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--k-line);
-  border-radius: 6px;
+  height: 34px;
+  padding: 0 15px;
+  border: 1px solid var(--k-line-2);
+  border-radius: 999px;
   background: var(--k-surface);
   color: var(--k-text);
   font: inherit;
@@ -691,7 +689,7 @@ onBeforeUnmount(() => globalThis.removeEventListener('keydown', onKeydown));
 .shot {
   display: block;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: 8px;
   background: var(--k-track);
   aspect-ratio: 16 / 9;
 }
@@ -743,7 +741,7 @@ onBeforeUnmount(() => globalThis.removeEventListener('keydown', onKeydown));
   justify-content: space-between;
   padding: 10px 14px;
   border-top: 1px solid var(--k-line);
-  background: var(--k-surface-2);
+  background: var(--k-surface);
 }
 
 .step {
@@ -752,10 +750,10 @@ onBeforeUnmount(() => globalThis.removeEventListener('keydown', onKeydown));
   align-items: center;
   min-width: 0;
   max-width: 48%;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--k-line);
-  border-radius: 6px;
+  height: 34px;
+  padding: 0 15px;
+  border: 1px solid var(--k-line-2);
+  border-radius: 999px;
   background: var(--k-surface);
   color: var(--k-text-2);
   font: inherit;

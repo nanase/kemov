@@ -115,7 +115,7 @@ const firstZeroKey = () => steps.find((s) => s.count === 0)?.key ?? null;
   margin: 14px auto 0;
   max-width: 460px;
   border: 1px solid var(--k-line);
-  border-radius: 6px;
+  border-radius: 12px;
   overflow: hidden;
   background: var(--k-surface);
 }
@@ -174,9 +174,9 @@ const firstZeroKey = () => steps.find((s) => s.count === 0)?.key ?? null;
   font: inherit;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  padding: 5px 12px;
+  padding: 7px 14px;
   border: 1px solid var(--k-line-2);
-  border-radius: 6px;
+  border-radius: 999px;
   background: var(--k-surface);
   color: var(--k-text-2);
   cursor: pointer;
@@ -197,10 +197,10 @@ const firstZeroKey = () => steps.find((s) => s.count === 0)?.key ?? null;
 }
 
 .skel .ln {
-  height: 30px;
-  border-radius: 4px;
+  height: 70px;
+  border-radius: 10px;
   background: var(--k-track);
-  margin-bottom: 5px;
+  margin-bottom: 8px;
   opacity: 0.7;
   animation: empty-ranking-breathe 1.6s ease infinite;
 }

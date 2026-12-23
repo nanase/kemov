@@ -57,8 +57,7 @@ onBeforeUnmount(() => globalThis.removeEventListener('keydown', onKeydown));
   width: min(560px, 100%);
   max-height: calc(100vh / var(--k-zoom, 1) - 60px);
   overflow: auto;
-  border: 1px solid var(--k-line);
-  border-radius: 8px;
+  border-radius: var(--k-radius);
   background: var(--k-surface);
   box-shadow: 0 24px 60px -24px rgb(0 0 0 / 55%);
 }
@@ -72,7 +71,7 @@ onBeforeUnmount(() => globalThis.removeEventListener('keydown', onKeydown));
   align-items: center;
   padding: 8px 10px 8px 16px;
   border-bottom: 1px solid var(--k-line);
-  background: var(--k-surface-2);
+  background: var(--k-surface);
 }
 
 .head h2 {
@@ -89,7 +88,7 @@ onBeforeUnmount(() => globalThis.removeEventListener('keydown', onKeydown));
   width: 30px;
   height: 30px;
   border: 1px solid var(--k-line-2);
-  border-radius: 6px;
+  border-radius: 50%;
   background: var(--k-surface);
   color: var(--k-text-2);
   font: inherit;

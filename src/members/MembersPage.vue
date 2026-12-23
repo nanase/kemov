@@ -3,9 +3,12 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import SiteShell from '@/shell/SiteShell.vue';
 import UpdatedAt from '@/shell/UpdatedAt.vue';
+import { useDarkTheme } from '@/shell/useDarkTheme';
+import MemberStrip from '@/parts/MemberStrip.vue';
 import SegmentGroup from '@/parts/SegmentGroup.vue';
 import { formatCount } from '@/lib/numberFormat';
 import { memberInk } from '@/lib/memberColor';
+import { pageInk } from '@/lib/pageInk';
 import { memberPageTitle } from '@/lib/pageTitle';
 import { freshnessOf } from '@/stats/model';
 import { rankByMetric, type RankingPeriod } from '@/lib/ranking';
@@ -60,7 +63,7 @@ import type { VideoType } from '@/type/api';
  *
  * One member at a time, and never two: #136 settled that nothing on this page
  * may put one member's figures beside another's, which is why the only thing
- * that names anybody else is the picker at the top - with no numbers on it
+ * that names anybody else is the row at the top - with no numbers on it
  * and in the order the API sends, which is `display_order`.
  *
  * The board above answers "how are they doing", the band below "how do they
@@ -70,7 +73,7 @@ import type { VideoType } from '@/type/api';
 
 const data = useMembersData();
 const now = ref(Date.now());
-const dark = ref(false);
+const dark = useDarkTheme();
 
 /**
  * What the reader chose last time: how the list and the panels are read, not
@@ -140,8 +143,6 @@ watch(
 );
 const memberId = ref(readMemberId());
 let clock: ReturnType<typeof setInterval> | undefined;
-let themeObserver: MutationObserver | undefined;
-const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
 
 /** How often the age beside the stamp is written again. */
 const TICK_MS = 30_000;
@@ -213,7 +214,7 @@ watch(
   { flush: 'sync' },
 );
 
-/** The tab's own title, distinct from the page's visible one (#136: no name on screen). */
+/** The tab's own title, distinct from the page's own heading (#136 keeps the name off the page). */
 const tabTitle = computed(() => (member.value === null ? undefined : memberPageTitle(member.value.name)));
 
 function pick(id: string) {
@@ -244,6 +245,9 @@ const totals = computed(() => (member.value === null ? null : cumulativeOf(membe
  * word at the lighter one.
  */
 const ink = computed(() => (member.value === null ? undefined : memberInk(member.value.color.key, dark.value)));
+/** The same colour under the white text at the top of the page. */
+const topInk = computed(() => (member.value === null ? undefined : pageInk(member.value.color.key, dark.value)));
+const chosen = computed(() => new Set(member.value === null ? [] : [member.value.channelId]));
 const pageColors = computed(() =>
   member.value === null
     ? undefined
@@ -438,15 +442,7 @@ function pickYear(value: string) {
       : { ...state.value, behaviorPeriod: 'year', year: Number(value) };
 }
 
-function readTheme() {
-  dark.value = getComputedStyle(document.documentElement).colorScheme.includes('dark');
-}
-
 onMounted(async () => {
-  readTheme();
-  systemTheme.addEventListener('change', readTheme);
-  themeObserver = new MutationObserver(readTheme);
-  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   window.addEventListener('popstate', onPopState);
   clock = setInterval(() => {
     now.value = Date.now();
@@ -465,35 +461,21 @@ function onPopState() {
 onBeforeUnmount(() => {
   data.stop();
   clearInterval(clock);
-  themeObserver?.disconnect();
-  systemTheme.removeEventListener('change', readTheme);
   window.removeEventListener('popstate', onPopState);
 });
 </script>
 
 <template>
-  <SiteShell page="members" title="けもV メンバー" :tab-title="tabTitle">
-    <template #title-aside>
-      <span v-if="member" class="picker">
-        <span class="dot" :style="{ background: ink }" aria-hidden="true"></span>
-        <!-- Names only: a figure beside each would be eleven members compared
-             in one control, which is what #136 rules out. -->
-        <select
-          :value="member.channelId"
-          aria-label="メンバー"
-          @change="pick(($event.target as HTMLSelectElement).value)"
-        >
-          <option v-for="channel in channels" :key="channel.channelId" :value="channel.channelId">
-            {{ channel.name }}
-          </option>
-        </select>
-      </span>
-      <span class="stamp" :data-freshness="updatedState === 'ok' ? freshness : undefined">
-        <UpdatedAt :at="data.countsFetchedAt.value" :state="updatedState" />
-      </span>
+  <SiteShell page="members" title="けもV メンバー" :tab-title="tabTitle" :ink="topInk">
+    <template #nav-aside>
+      <UpdatedAt :at="data.countsFetchedAt.value" :state="updatedState" :freshness />
     </template>
 
     <div class="mv-page" :style="pageColors">
+      <div v-if="member" class="mv-panel members">
+        <MemberStrip :channels :selected="chosen" :dark @pick="$event !== null && pick($event)" />
+      </div>
+
       <p v-if="data.loading.value || member === null || archiveMissing" class="mv-panel failed">
         <template v-if="data.loading.value">読み込んでいます</template>
         <template v-else-if="member === null">
@@ -608,31 +590,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.picker {
-  display: inline-flex;
-  gap: 7px;
-  align-items: center;
-  min-width: 0;
-}
-
-/* The member's own colour, telling them apart and saying nothing else (#136). */
-.picker .dot {
-  flex: none;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-}
-
-.picker select {
-  max-width: 100%;
-  padding: 3px 6px 4px;
-  border: 1px solid var(--k-line-2);
-  border-radius: 5px;
-  background: var(--k-surface);
-  color: var(--k-text);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
+.members {
+  padding: 12px 14px 8px;
 }
 
 /* The board is one screen tall at 1280px: everything that answers "how are
@@ -640,8 +599,8 @@ onBeforeUnmount(() => {
 .board {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 456px;
-  gap: 10px;
-  height: 724px;
+  gap: 12px;
+  height: 800px;
 }
 
 .board > * {
@@ -651,8 +610,9 @@ onBeforeUnmount(() => {
 
 .left {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr);
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
   min-height: 0;
 }
@@ -668,26 +628,24 @@ onBeforeUnmount(() => {
   gap: 6px 12px;
   align-items: center;
   margin-top: 8px;
-  padding-top: 12px;
-  border-top: 1px solid var(--k-line);
+  padding: 0 4px;
 }
 
 .band h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 700;
   line-height: 1.3;
 }
 
 .range {
-  color: var(--k-text-3);
+  color: var(--k-text-2);
   font-size: 11px;
-  white-space: nowrap;
 }
 
 .year {
-  padding: 2px 6px 3px;
-  border: 1px solid var(--k-line-2);
+  padding: 5px 10px 6px;
+  border: 1px solid transparent;
   border-radius: 999px;
   background: var(--k-surface);
   color: var(--k-text-2);
@@ -707,7 +665,7 @@ onBeforeUnmount(() => {
 .lower {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
   align-items: stretch;
 }
 
@@ -729,32 +687,6 @@ onBeforeUnmount(() => {
   color: var(--k-text-3);
   font-size: 12.5px;
   text-align: center;
-}
-
-.stamp {
-  display: inline-flex;
-  align-items: center;
-}
-
-/* The same three freshness steps the statistics page reads (#134): the
-   shell's badge knows how old the numbers are, not what counts as late. The
-   colour is never the only sign - the relative time is there to read. */
-.stamp[data-freshness='warn'] :deep(.updated-at .dot),
-.stamp[data-freshness='warn'] :deep(.updated-at .age) {
-  color: var(--k-caution);
-}
-
-.stamp[data-freshness='warn'] :deep(.updated-at .dot) {
-  background: var(--k-caution);
-}
-
-.stamp[data-freshness='bad'] :deep(.updated-at .dot),
-.stamp[data-freshness='bad'] :deep(.updated-at .age) {
-  color: var(--k-warn);
-}
-
-.stamp[data-freshness='bad'] :deep(.updated-at .dot) {
-  background: var(--k-warn);
 }
 
 @container (max-width: 1120px) {

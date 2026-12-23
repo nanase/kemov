@@ -136,7 +136,7 @@ const bars = computed(() => (order === 'desc' ? [9, 6, 3] : [3, 6, 9]));
       <p v-if="rows.length === 0" class="mv-empty">条件に当てはまる配信・動画がみつかりません</p>
       <a v-for="row in rows" v-else :key="row.videoId" class="row" :href="`/videos/${row.videoId}`">
         <span class="rank mv-n">{{ row.rank ?? '—' }}</span>
-        <VideoThumb :video-id="row.videoId" :width="46" :height="26" />
+        <VideoThumb :video-id="row.videoId" :width="72" :height="40" />
         <span class="about">
           <span class="title" :title="row.plainTitle">
             <template v-for="(part, index) in row.title" :key="index">
@@ -162,16 +162,16 @@ const bars = computed(() => (order === 'desc' ? [9, 6, 3] : [3, 6, 9]));
   flex-wrap: wrap;
   gap: 6px 8px;
   align-items: center;
-  padding: 6px 12px 7px;
+  padding: 4px 14px 10px;
   border-bottom: 1px solid var(--k-line);
 }
 
 select {
   min-width: 0;
   max-width: 100%;
-  padding: 2px 4px 3px;
+  padding: 5px 8px 6px;
   border: 1px solid var(--k-line-2);
-  border-radius: 5px;
+  border-radius: 999px;
   background: var(--k-surface);
   color: var(--k-text);
   font: inherit;
@@ -184,9 +184,9 @@ select {
   gap: 5px;
   align-items: center;
   min-width: 0;
-  padding: 2px 7px;
+  padding: 5px 12px;
   border: 1px solid var(--k-line-2);
-  border-radius: 5px;
+  border-radius: 999px;
   background: var(--k-surface-2);
 }
 
@@ -219,9 +219,9 @@ select {
 
 .clear {
   flex: none;
-  padding: 0 5px 1px;
+  padding: 0 8px 1px;
   border: 1px solid var(--k-line-2);
-  border-radius: 3px;
+  border-radius: 999px;
   background: var(--k-surface);
   color: var(--k-text-3);
   font: inherit;
@@ -238,7 +238,7 @@ select {
 .order {
   display: inline-flex;
   align-items: center;
-  padding: 3px 8px;
+  padding: 7px 10px;
   border: 1px solid var(--k-line-2);
   border-radius: 999px;
   background: var(--k-surface);
@@ -260,7 +260,7 @@ select {
 .columns,
 .row {
   display: grid;
-  grid-template-columns: 32px 46px minmax(0, 1fr) 78px;
+  grid-template-columns: 32px 72px minmax(0, 1fr) 72px;
   gap: 8px;
 }
 
@@ -268,8 +268,7 @@ select {
   flex: none;
   padding: 4px 12px 5px;
   border-bottom: 1px solid var(--k-line);
-  background: var(--k-surface-2);
-  color: var(--k-text-3);
+  color: var(--k-text-2);
   font-size: 10.5px;
 }
 
@@ -285,8 +284,8 @@ select {
 
 .row {
   align-items: center;
-  padding: 4px 12px;
-  border-top: 1px dashed var(--k-line);
+  padding: 5px 12px;
+  border-top: 1px solid var(--k-line);
   color: inherit;
   text-decoration: none;
 }
@@ -323,8 +322,8 @@ select {
 .title {
   display: block;
   overflow: hidden;
-  font-size: 12px;
-  line-height: 1.35;
+  font-size: 13px;
+  line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -349,8 +348,8 @@ select {
 
 .value {
   overflow: hidden;
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
   text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -366,10 +365,26 @@ select {
 @container (max-width: 720px) {
   .columns,
   .row {
-    grid-template-columns: 28px 46px minmax(0, 1fr) 64px;
+    grid-template-columns: 26px 72px minmax(0, 1fr) 60px;
     gap: 6px;
     padding-right: 8px;
     padding-left: 8px;
+  }
+}
+
+/* A phone, where one line holds too little of a title to tell it by. */
+@container (max-width: 350px) {
+  .columns,
+  .row {
+    grid-template-columns: 22px 72px minmax(0, 1fr) 52px;
+  }
+
+  .title {
+    display: -webkit-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
 }
 

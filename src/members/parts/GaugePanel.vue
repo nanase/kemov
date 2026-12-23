@@ -93,17 +93,16 @@ const hasSeries = (series: readonly (number | null)[]) => series.some((value) =>
 
 .gauge {
   min-width: 0;
-  padding: 6px 9px 7px;
-  border: 1px solid var(--k-line);
-  border-radius: 6px;
-  background: var(--k-sunken);
+  padding: 8px 11px 9px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--mv-key) 8%, var(--k-surface));
 }
 
 .key {
   display: flex;
   gap: 6px;
   align-items: baseline;
-  color: var(--k-text-3);
+  color: var(--k-text-2);
   font-size: 10.5px;
 }
 
@@ -127,8 +126,8 @@ const hasSeries = (series: readonly (number | null)[]) => series.some((value) =>
 
 .value {
   overflow: hidden;
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 22px;
+  font-weight: 700;
   line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -170,7 +169,7 @@ const hasSeries = (series: readonly (number | null)[]) => series.some((value) =>
 
 .previous {
   overflow: hidden;
-  color: var(--k-text-3);
+  color: var(--k-text-2);
   font-size: 10.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -179,6 +178,30 @@ const hasSeries = (series: readonly (number | null)[]) => series.some((value) =>
 @container (max-width: 720px) {
   .gauges {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* A phone: the name takes a line of its own, and the change the next. */
+@container (max-width: 350px) {
+  .gauge {
+    padding-inline: 9px;
+  }
+
+  .key {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .name {
+    flex: 1 0 100%;
+    font-size: 10px;
+  }
+}
+
+/* A phone with the text enlarged. */
+@container (max-width: 240px) {
+  .gauges {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

@@ -118,7 +118,11 @@ describe("head.html's text size before the first paint", () => {
     expect(run(String(size))).toBe(String(size));
   });
 
-  test.each([null, '100', '175', ''])('leaves <html> alone for a stored %s', (stored) => {
+  test.each(['150', '200'])('applies a stored %s, a size since renamed, under its name now', (stored) => {
+    expect(run(stored)).toBe(String(parseTextSize(stored)));
+  });
+
+  test.each([null, '100', '125', '175', ''])('leaves <html> alone for a stored %s', (stored) => {
     expect(run(stored)).toBeUndefined();
     expect(parseTextSize(stored)).toBe(100);
   });

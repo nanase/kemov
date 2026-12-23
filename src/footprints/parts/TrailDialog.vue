@@ -600,8 +600,7 @@ onBeforeUnmount(() => {
   width: min(1180px, 100%);
   max-height: calc(100vh / var(--k-zoom, 1) - 60px);
   overflow: hidden;
-  border: 1px solid var(--k-line);
-  border-radius: 8px;
+  border-radius: var(--k-radius);
   background: var(--k-surface);
   box-shadow: 0 24px 60px -24px rgb(0 0 0 / 55%);
 }
@@ -613,7 +612,7 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 7px 10px 7px 14px;
   border-bottom: 1px solid var(--k-line);
-  background: var(--k-surface-2);
+  background: var(--k-surface);
 }
 
 .head h2 {
@@ -634,7 +633,7 @@ onBeforeUnmount(() => {
   height: 30px;
   margin-left: auto;
   border: 1px solid var(--k-line-2);
-  border-radius: 6px;
+  border-radius: 50%;
   background: var(--k-surface);
   color: var(--k-text-2);
   font: inherit;
@@ -647,26 +646,23 @@ onBeforeUnmount(() => {
 
 .segments {
   display: inline-flex;
-  overflow: hidden;
-  border: 1px solid var(--k-line);
-  border-radius: 6px;
-  background: var(--k-surface);
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--k-pill);
 }
 
 .segments button {
-  height: 28px;
-  padding: 0 11px;
+  height: 26px;
+  padding: 0 13px;
   border: 0;
+  border-radius: 999px;
   background: none;
   color: var(--k-text-2);
   font: inherit;
   font-size: 12.5px;
   white-space: nowrap;
   cursor: pointer;
-}
-
-.segments button + button {
-  border-left: 1px solid var(--k-line);
 }
 
 .segments button[aria-pressed='true'] {
@@ -677,9 +673,9 @@ onBeforeUnmount(() => {
 
 .picker {
   height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--k-line);
-  border-radius: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--k-line-2);
+  border-radius: 999px;
   background: var(--k-surface);
   color: var(--k-text);
   font: inherit;

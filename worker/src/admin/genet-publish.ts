@@ -1214,17 +1214,18 @@ async function shapeIsOutdated(env: Env, newestRevisionId: number): Promise<bool
 }
 
 /**
- * The channel whose icon the page draws beside its title, or null when the
- * published streams do not point clearly at one.
+ * The channel the published streams are of, or null when they do not point
+ * clearly at one. The page drew its icon beside the title until 2026-12, and
+ * does not read it now.
  *
  * A stream's channel is not part of what is published, so it is looked up from
  * `video`, by counting which channel the YouTube streams belong to. The first
  * stream cannot stand for the rest: a few are collaborations hosted on another
  * member's channel, and if one of those came first (or there were only a few
- * streams) the page would show that member's icon. A channel wins only with at
+ * streams) the answer would be that member. A channel wins only with at
  * least half of the streams that could be looked up, and only when it is ahead
- * of every other; a tie or a scattering answers null, and the page keeps its
- * plain coloured circle, which is better than a wrong face.
+ * of every other; a tie or a scattering answers null, which is better than
+ * a wrong member.
  *
  * TikTok streams are left out of the count: `video` holds no row for them, so
  * counting them would make the half unreachable. So are YouTube streams with no

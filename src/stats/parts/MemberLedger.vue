@@ -14,7 +14,7 @@ import {
   type PeriodId,
   type Subject,
 } from '../model';
-import type { AnnouncementKind } from '../model';
+import type { AnnouncementKind } from '@/lib/announcements';
 import MemberAvatar from '@/parts/MemberAvatar.vue';
 import SparkLine from '@/parts/SparkLine.vue';
 import { monthlyEstimates } from '@/lib/milestones';
@@ -55,7 +55,7 @@ const { subjects, total, metric, period, selected, dark, states, minimal, months
 const emit = defineEmits<{ select: [id: string] }>();
 
 /** The list's pictures shrink with the row at the narrowest width. */
-const avatarSize = 20;
+const avatarSize = 32;
 
 const series = computed(() => tableSeries(metric));
 const headings = computed(() => ({
@@ -68,7 +68,7 @@ function rowStyle(subject: Subject) {
 
   return {
     '--member-color': memberColor(subject.color, dark),
-    '--member-pick': memberColor(subject.color, dark, dark ? 0.13 : 0.09),
+    '--member-pick': memberColor(subject.color, dark, dark ? 0.22 : 0.16),
   };
 }
 
@@ -194,10 +194,9 @@ function press(id: string) {
 .ledger {
   min-height: 0;
   overflow: auto;
-  border: 1px solid var(--k-line);
-  border-radius: 8px;
+  border-radius: var(--k-radius);
   background: var(--k-surface);
-  box-shadow: var(--k-shadow);
+  box-shadow: var(--k-lift);
 }
 
 table {
@@ -222,13 +221,12 @@ thead th {
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 7px 6px;
+  padding: 9px 6px;
   border-bottom: 1px solid var(--k-line-2);
   background: var(--k-surface-2);
   color: var(--k-text-3);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.06em;
   text-align: right;
   white-space: nowrap;
 }
@@ -244,7 +242,7 @@ thead th.h-spark {
 
 tbody td,
 tfoot td {
-  padding: 4px 6px;
+  padding: 5px 6px;
   border-bottom: 1px solid var(--k-line);
   font-size: 12.5px;
   vertical-align: middle;
@@ -259,6 +257,12 @@ tfoot tr[data-pressable] {
   cursor: pointer;
 }
 
+/* The member's own colour runs in from the rail and is gone before the
+   numbers, on every row alike: it tells people apart and nothing else. */
+tbody td.c-name {
+  background: linear-gradient(to right, color-mix(in srgb, var(--member-color) 16%, transparent), transparent);
+}
+
 tbody tr[data-pressable]:hover td {
   background: var(--k-surface-2);
 }
@@ -269,7 +273,7 @@ tbody tr[data-selected] td {
 
 tbody tr[data-selected] .name {
   color: var(--member-color);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 td.c-name {
@@ -278,15 +282,15 @@ td.c-name {
 
 .who {
   display: grid;
-  grid-template-columns: 3px 20px minmax(0, 1fr);
+  grid-template-columns: 4px 32px minmax(0, 1fr);
   align-items: center;
-  gap: 7px;
-  min-height: 26px;
+  gap: 9px;
+  min-height: 32px;
 }
 
 .rail {
-  width: 3px;
-  height: 22px;
+  width: 4px;
+  height: 30px;
   border-radius: 0 2px 2px 0;
   background: var(--member-color, var(--k-accent));
 }
@@ -294,20 +298,20 @@ td.c-name {
 /* A member who has finished is told apart by the dotted rail alone: not by
    colour, not by weight, and not by where they sit in the list (#134). */
 .who.ended .rail {
-  height: 24px;
-  border-right: 3px dotted var(--member-color, var(--k-accent));
+  border-right: 4px dotted var(--member-color, var(--k-accent));
   background: none;
 }
 
 .who :deep(.avatar) {
-  width: 20px;
-  height: 20px;
+  width: 32px;
+  height: 32px;
+  box-shadow: 0 0 0 2px var(--k-surface);
   transition: transform 0.22s ease;
 }
 
 .no-avatar {
-  width: 20px;
-  height: 20px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
 }
 
@@ -320,17 +324,17 @@ td.c-name {
 }
 
 tbody tr[data-pressable]:hover .who :deep(.avatar) {
-  transform: scale(1.45);
+  transform: scale(1.15);
 }
 
 tbody tr[data-pressable]:hover .name-wrap {
-  transform: translateX(6px);
+  transform: translateX(3px);
 }
 
 .name {
   overflow: hidden;
-  font-size: 12.5px;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 600;
   line-height: 1.25;
   text-overflow: ellipsis;
   overflow-wrap: anywhere;
@@ -387,7 +391,8 @@ td.c-change {
 }
 
 td.c-value {
-  font-size: 13px;
+  font-size: 14.5px;
+  font-weight: 700;
 }
 
 .change[data-sign='pos'] {
@@ -428,8 +433,13 @@ tfoot td {
   z-index: 2;
   border-top: 2px solid var(--k-line-2);
   border-bottom: 0;
-  background: var(--k-surface-2);
+  background: color-mix(in srgb, var(--k-accent) 9%, var(--k-surface));
   font-weight: 600;
+}
+
+/* Over the relative position the cells above it take for their mark. */
+tfoot td.c-spark {
+  position: sticky;
 }
 
 tfoot tr[data-selected] td {
@@ -438,7 +448,6 @@ tfoot tr[data-selected] td {
 
 .total-name {
   font-weight: 700;
-  letter-spacing: 0.06em;
 }
 
 @container (max-width: 1120px) {
@@ -448,6 +457,10 @@ tfoot tr[data-selected] td {
 
   col.c-change {
     width: 62px;
+  }
+
+  col.c-spark {
+    width: 30%;
   }
 }
 
@@ -481,22 +494,22 @@ tfoot tr[data-selected] td {
   }
 
   .who {
-    grid-template-columns: 3px 18px minmax(0, 1fr);
-    gap: 5px;
+    grid-template-columns: 4px 28px minmax(0, 1fr);
+    gap: 6px;
   }
 
   .who :deep(.avatar),
   .no-avatar {
-    width: 18px;
-    height: 18px;
+    width: 28px;
+    height: 28px;
   }
 
   .name {
-    font-size: 11.5px;
+    font-size: 12.5px;
   }
 
   td.c-value {
-    font-size: 12px;
+    font-size: 13.5px;
   }
 }
 
@@ -513,6 +526,21 @@ tfoot tr[data-selected] td {
 
   .state-dot[data-state='live']::after {
     animation: none;
+  }
+}
+
+/* A phone, where the names take the room of the chart to stay on two lines. */
+@container (max-width: 350px) {
+  col.c-change {
+    width: 46px;
+  }
+
+  col.c-spark {
+    width: 19%;
+  }
+
+  td.c-spark {
+    padding-right: 10px;
   }
 }
 </style>

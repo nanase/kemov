@@ -74,8 +74,7 @@ function onError() {
 const shown = computed(() => (src === null || failed.value || waiting.value ? null : src));
 const initial = computed(() => [...name][0] ?? '');
 const style = computed(() => ({
-  width: `${size}px`,
-  height: `${size}px`,
+  '--avatar-size': `${size}px`,
   '--avatar-color': color === null ? 'var(--k-accent)' : memberColor(color, dark),
   '--avatar-font': `${Math.max(9, Math.round(size * 0.46))}px`,
 }));
@@ -102,6 +101,11 @@ const style = computed(() => ({
 .avatar {
   display: block;
   flex: none;
+
+  /* Here rather than on the element, so that a page's own rule for a narrow
+     width can ask for another size. */
+  width: var(--avatar-size);
+  height: var(--avatar-size);
   border-radius: 50%;
   object-fit: cover;
 }

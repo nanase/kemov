@@ -108,7 +108,7 @@ function ownerStyle(owner: Subject) {
   padding: 0;
   overflow: hidden auto;
   border: 1px solid var(--k-line);
-  border-radius: 6px;
+  border-radius: 12px;
   background: var(--k-line);
   list-style: none;
 }
@@ -132,7 +132,7 @@ function ownerStyle(owner: Subject) {
 .shot {
   width: 96px;
   aspect-ratio: 16 / 9;
-  border-radius: 3px;
+  border-radius: 6px;
   background: var(--k-track);
   object-fit: cover;
 }
@@ -157,7 +157,7 @@ function ownerStyle(owner: Subject) {
   display: -webkit-box;
   overflow: hidden;
   color: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.4;
   text-decoration: none;
   -webkit-box-orient: vertical;
@@ -197,8 +197,8 @@ a.title:hover {
 }
 
 .mark {
-  padding: 0 5px;
-  border-radius: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
   font-size: 10px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;

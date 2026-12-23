@@ -57,9 +57,9 @@
   gap: 4px;
   height: 24px;
   min-width: 26px;
-  padding: 0 6px;
+  padding: 0 9px;
   border: 1px solid var(--k-line-2);
-  border-radius: 5px;
+  border-radius: 999px;
   background: var(--k-surface);
   color: var(--k-text-2);
   cursor: pointer;
@@ -81,10 +81,12 @@
 }
 
 .gm .panel {
+  /* Said outright for the admin preview, whose own `.panel` has both. */
+  padding: 0;
+  border: 0;
   background: var(--k-surface);
-  border: 1px solid var(--k-line);
-  border-radius: 8px;
-  box-shadow: var(--k-shadow);
+  border-radius: var(--k-radius);
+  box-shadow: var(--k-lift);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -97,8 +99,8 @@
   align-items: center;
   gap: 5px 10px;
   flex-wrap: wrap;
-  padding: 6px 12px;
-  min-height: 35px;
+  padding: 8px 16px;
+  min-height: 40px;
   background: var(--k-surface-2);
   border-bottom: 1px solid var(--k-line);
   font-size: 11px;
@@ -107,10 +109,9 @@
 }
 
 .gm .ph b {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--k-text-2);
-  letter-spacing: 0.02em;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--k-text);
 }
 
 /* 額縁。このページでいちばん強い飾りは、ここだけに置く */
@@ -289,10 +290,12 @@
   color: var(--k-text-3);
 }
 
+/* The button goes under the title rather than beside it, where the panel is
+   too narrow to leave the title a line to be read on. */
 .gm .vrow {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr) auto;
-  gap: 10px;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 5px 10px;
   align-items: center;
   padding: 5px 0;
   border-top: 1px dashed var(--k-line);
@@ -309,9 +312,17 @@
   height: 63px;
   display: block;
   object-fit: cover;
-  border-radius: 3px;
+  border-radius: 8px;
   border: 1px solid var(--k-line);
   background: var(--k-track);
+}
+
+.gm .vrow .vthumb {
+  grid-row: span 2;
+}
+
+.gm .vrow .ibtn {
+  justify-self: start;
 }
 
 .gm .vt {
@@ -366,7 +377,7 @@
   padding: 5px 8px;
   border-top: 1px dashed var(--k-line);
   min-width: 0;
-  border-radius: 3px;
+  border-radius: 6px;
 }
 
 .gm .orow.cur {
@@ -438,7 +449,7 @@
   width: 26px;
   height: 24px;
   padding: 0;
-  border-radius: 4px;
+  border-radius: 999px;
   border: 1px solid rgb(255 234 208 / 35%);
   background: rgb(20 10 4 / 55%);
   color: #fff8f2;
@@ -457,7 +468,7 @@
 
 @container (max-width: 719px) {
   .gm .vrow {
-    grid-template-columns: 96px minmax(0, 1fr) auto;
+    grid-template-columns: 96px minmax(0, 1fr);
   }
 
   .gm .vthumb {

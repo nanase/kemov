@@ -45,7 +45,7 @@ const { streaks } = defineProps<{ streaks: readonly Streak[] }>();
   display: flex;
   gap: 8px;
   align-items: baseline;
-  padding: 5px 11px 6px;
+  padding: 6px 16px 7px;
   border-top: 1px solid var(--k-line);
   background: var(--k-surface);
   font-size: 11.5px;
@@ -65,8 +65,8 @@ const { streaks } = defineProps<{ streaks: readonly Streak[] }>();
 
 .days {
   margin-left: auto;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 700;
   white-space: nowrap;
 }
 

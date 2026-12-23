@@ -36,19 +36,20 @@ const emit = defineEmits<{ pick: [id: string] }>();
   flex-wrap: wrap;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--k-line);
-  border-radius: 6px;
-  background: var(--k-surface-2);
+
+  /* Half the height of one line, so that a row broken over two keeps the same corners. */
+  border-radius: 16px;
+  background: var(--k-pill);
 }
 
 button {
-  padding: 3px 9px;
+  padding: 4px 13px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 999px;
   background: none;
   color: var(--k-text-2);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -64,6 +65,6 @@ button:hover {
 button[aria-pressed='true'] {
   background: var(--seg-on, var(--k-accent));
   color: var(--seg-on-ink, var(--k-on-accent));
-  font-weight: 600;
+  font-weight: 700;
 }
 </style>

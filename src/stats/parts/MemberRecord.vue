@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 
 import { memberAccent, memberColor } from '@/lib/memberColor';
+import type { AnnouncementKind } from '@/lib/announcements';
 import { formatCount } from '@/lib/numberFormat';
 import { changeSign, formatChange } from '../draw';
 import {
@@ -13,7 +14,6 @@ import {
   seriesDef,
   SERIES,
   valueOf,
-  type AnnouncementKind,
   type HeatStep,
   type MetricId,
   type PeriodId,
@@ -137,7 +137,7 @@ const seriesItems = SERIES.map((s) => ({
           :src="subject.avatar"
           :name="subject.name"
           :color="subject.color"
-          :size="46"
+          :size="64"
           :dark="dark"
         />
       </div>
@@ -229,18 +229,13 @@ const seriesItems = SERIES.map((s) => ({
 .record {
   display: grid;
   align-content: start;
-  overflow: hidden;
-  border: 1px solid var(--k-line);
-  border-top: 3px solid var(--member-color);
-  border-radius: 8px;
-  background: var(--k-surface);
-  box-shadow: var(--k-shadow);
-}
 
-/* The panel is topped by the member's own colour; a member who has finished
-   gets the same colour, dotted. Nothing here fades them out (#134). */
-.record.ended {
-  border-top-style: dotted;
+  /* Clipped rather than hidden, which would make this the box its own sticky
+     heading sticks to. */
+  overflow: clip;
+  border-radius: var(--k-radius);
+  background: var(--k-surface);
+  box-shadow: var(--k-lift);
 }
 
 .back {
@@ -301,13 +296,17 @@ const seriesItems = SERIES.map((s) => ({
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: 14px;
+  padding: 14px 16px;
+  background: color-mix(in srgb, var(--member-color) 14%, var(--k-surface));
 }
 
-.portrait :deep(.avatar) {
-  width: 46px;
-  height: 46px;
+.portrait > :deep(.avatar) {
+  width: 64px;
+  height: 64px;
+  box-shadow:
+    0 0 0 3px var(--k-surface),
+    0 0 0 5px var(--member-color);
 }
 
 .stack {
@@ -324,7 +323,7 @@ const seriesItems = SERIES.map((s) => ({
 
 .name {
   margin: 0;
-  font-size: 18px;
+  font-size: 22px;
   font-weight: 700;
   line-height: 1.2;
   overflow-wrap: anywhere;
@@ -342,16 +341,24 @@ const seriesItems = SERIES.map((s) => ({
 
 .span {
   margin: 0;
-  color: var(--k-text-3);
-  font-size: 11.5px;
+  color: var(--k-text-2);
+  font-size: 12px;
+}
+
+/* The one mark that says a member has finished. Nothing here fades them out
+   (#134). */
+.ended .span {
+  width: fit-content;
+  padding: 0 6px;
+  border: 1px dotted var(--k-text-3);
+  border-radius: 4px;
 }
 
 .mark {
-  padding: 1px 6px;
-  border-radius: 3px;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
   white-space: nowrap;
 }
 
@@ -386,7 +393,7 @@ const seriesItems = SERIES.map((s) => ({
   gap: 1px;
   align-content: start;
   width: 100%;
-  padding: 8px 10px 9px;
+  padding: 10px 14px 11px;
   border: 0;
   border-top: 2px solid transparent;
   background: var(--k-surface);
@@ -402,23 +409,22 @@ const seriesItems = SERIES.map((s) => ({
 
 .figure[aria-pressed='true'] {
   border-top-color: var(--k-accent);
-  background: var(--k-surface-2);
 }
 
 .figure .key {
   color: var(--k-text-3);
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
+  font-size: 11.5px;
 }
 
 .figure .value {
-  font-size: 17px;
-  font-weight: 500;
-  line-height: 1.25;
+  color: var(--k-figure);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.35;
 }
 
 .figure .change {
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .change[data-sign='pos'] {
@@ -436,7 +442,7 @@ const seriesItems = SERIES.map((s) => ({
 .block {
   display: grid;
   gap: 8px;
-  padding: 12px 14px 14px;
+  padding: 14px 16px 16px;
   border-top: 1px solid var(--k-line);
 }
 
@@ -450,9 +456,8 @@ const seriesItems = SERIES.map((s) => ({
 
 .block-head h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
-  letter-spacing: 0.08em;
 }
 
 .lead {
@@ -485,7 +490,7 @@ const seriesItems = SERIES.map((s) => ({
   .back {
     display: flex;
     position: sticky;
-    top: 0;
+    top: var(--shell-nav-height);
     z-index: 3;
   }
 }
@@ -497,13 +502,13 @@ const seriesItems = SERIES.map((s) => ({
 }
 
 @container (max-width: 430px) {
-  .portrait :deep(.avatar) {
-    width: 38px;
-    height: 38px;
+  .portrait > :deep(.avatar) {
+    width: 52px;
+    height: 52px;
   }
 
   .name {
-    font-size: 16px;
+    font-size: 19px;
   }
 }
 </style>

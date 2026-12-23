@@ -106,7 +106,7 @@ if (query.get('items') === '8') {
 
 <template>
   <SiteShell :page="pageId" :title="page.title" :nav-items="navItems">
-    <template #title-aside>
+    <template #nav-aside>
       <UpdatedAt
         :at="isGenet ? genetUpdatedAt : fetchedAt"
         :state

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
+import { memberColor } from '@/lib/memberColor';
 import { relayVideoThumbnailURL } from '@/lib/relay';
 import { escapeHtml, highlightRanges, type SearchTerm } from '@/lib/search';
 import MemberAvatar from '@/parts/MemberAvatar.vue';
@@ -56,34 +57,54 @@ const caption = computed(() => {
 const thumbnail = computed(() =>
   event.value.videoId === null ? null : relayVideoThumbnailURL(event.value.videoId, 'mq'),
 );
+
+/**
+ * The board the picture is pinned to, in the colours of whoever it is about.
+ *
+ * One band each, in the order the members come and all as wide as each other:
+ * the colours say who, and nothing about how much.
+ */
+const board = computed(() => {
+  const bands = members.map((member) => `color-mix(in srgb, ${memberColor(member.color.key, dark)} 26%, #fff)`);
+
+  if (bands.length === 0) return '#dff0eb';
+  if (bands.length === 1) return bands[0]!;
+
+  const share = 100 / bands.length;
+  const stops = bands.map((band, at) => `${band} ${(at * share).toFixed(2)}% ${((at + 1) * share).toFixed(2)}%`);
+
+  return `linear-gradient(105deg, ${stops.join(', ')})`;
+});
 </script>
 
 <template>
-  <article class="card" :class="{ large: event.emphasized, future: item.future }">
-    <button v-if="event.emphasized" type="button" class="print" @click="emit('open', item.key)">
-      <span class="shot">
-        <ThumbnailImage v-if="thumbnail" :src="thumbnail" loading="lazy" decoding="async" />
-        <span v-else class="stand-in">
-          <span class="faces">
-            <MemberAvatar
-              v-for="member in members"
-              :key="member.channelId"
-              :src="member.thumbnailUrl"
-              :name="member.name"
-              :color="member.color.key"
-              :size="members.length > 3 ? 34 : 52"
-              :dark
-            />
-            <span v-if="members.length === 0" class="all" aria-hidden="true">V</span>
+  <article class="card" :class="{ large: event.emphasized, future: item.future, dark }">
+    <div v-if="event.emphasized" class="mount" :style="{ '--board': board }">
+      <button type="button" class="print" @click="emit('open', item.key)">
+        <span class="shot">
+          <ThumbnailImage v-if="thumbnail" :src="thumbnail" loading="lazy" decoding="async" />
+          <span v-else class="stand-in">
+            <span class="faces">
+              <MemberAvatar
+                v-for="member in members"
+                :key="member.channelId"
+                :src="member.thumbnailUrl"
+                :name="member.name"
+                :color="member.color.key"
+                :size="members.length > 6 ? 40 : members.length > 2 ? 58 : 84"
+                :dark
+              />
+              <span v-if="members.length === 0" class="all" aria-hidden="true">V</span>
+            </span>
+            <span class="kind-on-print">{{ kindLabel }}</span>
           </span>
-          <span class="kind-on-print">{{ kindLabel }}</span>
         </span>
-      </span>
-      <span class="print-caption fp-n">
-        <span>{{ event.datePrecision === 'day' ? formatDate(item.at) : event.startDate }}</span>
-        <span>{{ caption }}</span>
-      </span>
-    </button>
+        <span class="print-caption fp-n">
+          <span>{{ event.datePrecision === 'day' ? formatDate(item.at) : event.startDate }}</span>
+          <span>{{ caption }}</span>
+        </span>
+      </button>
+    </div>
 
     <div class="body">
       <div class="tags">
@@ -150,11 +171,10 @@ const thumbnail = computed(() =>
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 16px;
   min-width: 0;
-  padding: 10px 14px 12px;
-  border: 1px solid var(--k-line);
-  border-radius: 8px;
+  padding: 12px 16px 14px;
+  border-radius: var(--k-radius);
   background: var(--k-surface);
-  box-shadow: var(--k-shadow);
+  box-shadow: var(--k-lift);
 }
 
 /* What is still to come sits on the sunken ground, as the road ahead does. */
@@ -163,9 +183,32 @@ const thumbnail = computed(() =>
 }
 
 .card.large {
-  grid-template-columns: minmax(0, 330px) minmax(0, 1fr);
-  gap: 16px 20px;
-  padding: 14px 16px 16px;
+  grid-template-columns: min(432px, 48%) minmax(0, 1fr);
+  gap: 0 26px;
+  padding: 0 22px 0 0;
+  overflow: hidden;
+}
+
+.mount {
+  position: relative;
+  min-width: 0;
+}
+
+/* A layer of its own, so that the dark takes the board down and leaves the
+   print on it alone. */
+.mount::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--board);
+}
+
+.dark .mount::before {
+  filter: brightness(0.42) saturate(1.3);
+}
+
+.card.large .body {
+  padding: 20px 0;
 }
 
 .body {
@@ -178,7 +221,7 @@ const thumbnail = computed(() =>
   gap: 4px 8px;
   align-items: center;
   min-width: 0;
-  color: var(--k-text-3);
+  color: var(--k-text-2);
   font-size: 11.5px;
   line-height: 1.5;
 }
@@ -213,8 +256,9 @@ const thumbnail = computed(() =>
 }
 
 .card.large .title {
-  margin: 6px 0 4px;
-  font-size: 19px;
+  margin: 8px 0 6px;
+  font-size: 22px;
+  line-height: 1.4;
 }
 
 .title:hover {
@@ -296,17 +340,25 @@ const thumbnail = computed(() =>
 /* The picture of a day that changed things, pinned like a print. */
 .print {
   display: block;
+  position: relative;
   align-self: start;
-  width: 100%;
-  padding: 7px 7px 0;
+  width: min(372px, 100% - 44px);
+  margin: 20px auto;
+  padding: 8px 8px 0;
   border: 0;
-  border-radius: 3px;
-  background: var(--k-surface-2);
-  box-shadow: var(--k-shadow);
+  border-radius: 4px;
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgb(14 31 28 / 14%),
+    0 10px 22px -10px rgb(14 31 28 / 45%);
   text-align: left;
-  transform: rotate(-0.6deg);
+  transform: rotate(-1.8deg);
   transition: transform 0.15s ease;
   cursor: pointer;
+}
+
+.dark .print {
+  background: #e9ecec;
 }
 
 .print:hover {
@@ -326,7 +378,9 @@ const thumbnail = computed(() =>
   overflow: hidden;
 }
 
-.shot img,
+/* The picture alone: a member's face in `.stand-in` is an image too, and its
+   own stand-in has that class as well. */
+.shot > img,
 .shot .thumb-fallback {
   display: block;
   width: 100%;
@@ -334,13 +388,11 @@ const thumbnail = computed(() =>
   object-fit: cover;
 }
 
-/* Only the fallback takes its box's corners: `.shot img` also reaches the
-   member faces in `.stand-in`, whose own circle a radius here would square. */
 .shot .thumb-fallback {
   border-radius: inherit;
 }
 
-.stand-in {
+.shot > .stand-in {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -348,21 +400,25 @@ const thumbnail = computed(() =>
   justify-content: center;
   width: 100%;
   height: 100%;
-  border: 1px dashed var(--k-line-2);
-  border-radius: 2px;
-  background: var(--k-surface);
+  background: #f2f7f5;
 }
 
 .faces {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 6px;
   align-items: center;
   justify-content: center;
 }
 
+.faces :deep(.avatar) {
+  box-shadow: 0 0 0 3px #fff;
+}
+
+/* The print is paper, which stays pale in the dark, so what is written on it
+   is ink in either theme. */
 .kind-on-print {
-  color: var(--k-text-2);
+  color: #0e1f1c;
   font-size: 17px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -373,9 +429,9 @@ const thumbnail = computed(() =>
   gap: 6px;
   align-items: center;
   justify-content: space-between;
-  height: 26px;
+  height: 30px;
   overflow: hidden;
-  color: var(--k-text-3);
+  color: #4d615c;
   font-size: 11px;
   white-space: nowrap;
 }
@@ -400,18 +456,48 @@ const thumbnail = computed(() =>
 .side-shot img,
 .side-shot .thumb-fallback {
   border: 1px solid var(--k-line);
-  border-radius: 6px;
+  border-radius: 10px;
+}
+
+/* The board above the words, where the two do not fit side by side. */
+@container (max-width: 760px) {
+  .card.large {
+    display: block;
+    padding: 0;
+  }
+
+  .mount {
+    padding: 18px 0;
+  }
+
+  .print {
+    width: min(372px, 100% - 36px);
+    margin-block: 0;
+  }
+
+  .card.large .body {
+    padding: 14px 16px 16px;
+  }
 }
 
 @container (max-width: 620px) {
-  .card,
-  .card.large {
+  .card {
     grid-template-columns: minmax(0, 1fr);
-    padding: 9px 11px 11px;
+    padding: 11px 13px 13px;
   }
 
   .card.large .title {
-    font-size: 16.5px;
+    font-size: 17.5px;
+  }
+
+  /* Smaller than the size asked for, which is for a print twice as wide. */
+  .faces :deep(.avatar) {
+    width: min(64px, var(--avatar-size));
+    height: min(64px, var(--avatar-size));
+  }
+
+  .kind-on-print {
+    font-size: 15px;
   }
 
   .title {
@@ -423,6 +509,18 @@ const thumbnail = computed(() =>
     grid-column: auto;
     width: min(100%, 200px);
     margin-top: 6px;
+  }
+}
+
+/* A phone: the date and the length stay whole on the one line under the picture. */
+@container (max-width: 350px) {
+  .print {
+    width: calc(100% - 24px);
+  }
+
+  .print-caption {
+    gap: 4px;
+    font-size: 9.5px;
   }
 }
 

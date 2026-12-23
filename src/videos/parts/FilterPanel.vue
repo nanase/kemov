@@ -18,6 +18,7 @@ import {
 import { memberColor } from '@/lib/memberColor';
 import MemberAvatar from '@/parts/MemberAvatar.vue';
 import SegmentGroup from '@/parts/SegmentGroup.vue';
+import ChipRow from '@/parts/ChipRow.vue';
 
 /**
  * The condition面: the always-visible search field, the collapsible shelf of
@@ -133,7 +134,7 @@ function clearQuery() {
     <div v-show="shelfOpen" id="videos-shelf" class="shelf">
       <div class="rail">
         <span class="tag">再生時間</span>
-        <div class="chips">
+        <ChipRow>
           <button
             v-for="band in LENGTH_BANDS"
             :key="band.id"
@@ -144,11 +145,11 @@ function clearQuery() {
           >
             {{ band.name }}
           </button>
-        </div>
+        </ChipRow>
       </div>
       <div class="rail">
         <span class="tag">メンバー</span>
-        <div class="chips">
+        <ChipRow>
           <button
             v-for="channel in channels"
             :key="channel.channelId"
@@ -167,7 +168,7 @@ function clearQuery() {
             />
             <span>{{ channel.name }}</span>
           </button>
-        </div>
+        </ChipRow>
       </div>
       <div class="shelffoot">
         <button
@@ -184,7 +185,7 @@ function clearQuery() {
     <div class="controls">
       <div class="rail">
         <span class="tag">計測値</span>
-        <div class="chips">
+        <ChipRow>
           <button
             v-for="m in COUNT_METRICS"
             :key="m.id"
@@ -195,11 +196,11 @@ function clearQuery() {
           >
             {{ m.name }}
           </button>
-        </div>
+        </ChipRow>
       </div>
       <div class="rail sibling">
         <span class="tag">密度</span>
-        <div class="chips">
+        <ChipRow>
           <button
             v-for="m in RATE_METRICS"
             :key="m.id"
@@ -210,11 +211,11 @@ function clearQuery() {
           >
             {{ m.name }}
           </button>
-        </div>
+        </ChipRow>
       </div>
       <div class="rail">
         <span class="tag">期間</span>
-        <div class="chips">
+        <ChipRow>
           <button
             v-for="p in PERIOD_CHIPS"
             :key="p"
@@ -235,7 +236,7 @@ function clearQuery() {
             <option value="">年を選ぶ</option>
             <option v-for="y in years" :key="y.year" :value="`y${y.year}`">{{ y.name }}</option>
           </select>
-        </div>
+        </ChipRow>
         <div class="knob">
           <span class="tag">種別</span>
           <SegmentGroup :items="kindItems" :value="kind" label="種別" @pick="emit('kind', $event)" />
@@ -247,10 +248,9 @@ function clearQuery() {
 
 <style scoped>
 .panel {
+  border-radius: var(--k-radius);
   background: var(--k-surface);
-  border: 1px solid var(--k-line);
-  border-radius: 8px;
-  box-shadow: var(--k-shadow);
+  box-shadow: var(--k-lift);
   overflow: hidden;
 }
 
@@ -259,7 +259,7 @@ function clearQuery() {
   align-items: center;
   gap: 8px 12px;
   flex-wrap: wrap;
-  padding: 9px 12px;
+  padding: 14px 18px;
 }
 
 .field {
@@ -267,10 +267,10 @@ function clearQuery() {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
+  gap: 8px;
+  padding: 7px 16px;
   border: 1px solid var(--k-line-2);
-  border-radius: 6px;
+  border-radius: 999px;
   background: var(--k-surface-2);
   transition: border-color 0.22s ease;
 }
@@ -290,12 +290,18 @@ function clearQuery() {
   flex: 1 1 auto;
   min-width: 0;
   font: inherit;
-  font-size: 12.5px;
-  padding: 2px 0;
+  font-size: 13px;
+  padding: 1px 0;
   border: 0;
   background: none;
   color: var(--k-text);
   outline: none;
+}
+
+/* 消す does the same, and the room the browser keeps for its own is taken from
+   the words even while it is not shown. */
+.field input::-webkit-search-cancel-button {
+  display: none;
 }
 
 .field input::placeholder {
@@ -305,9 +311,9 @@ function clearQuery() {
 .xq {
   font: inherit;
   font-size: 11px;
-  padding: 1px 7px;
+  padding: 1px 9px;
   border: 1px solid var(--k-line-2);
-  border-radius: 4px;
+  border-radius: 999px;
   background: var(--k-surface);
   color: var(--k-text-3);
   cursor: pointer;
@@ -321,10 +327,10 @@ function clearQuery() {
 
 .shelfbtn {
   font: inherit;
-  font-size: 12px;
-  padding: 4px 10px;
+  font-size: 13px;
+  padding: 7px 16px;
   border: 1px solid var(--k-line-2);
-  border-radius: 6px;
+  border-radius: 999px;
   background: var(--k-surface);
   color: var(--k-text-2);
   cursor: pointer;
@@ -354,7 +360,7 @@ function clearQuery() {
 }
 
 .shelf {
-  padding: 8px 12px 9px;
+  padding: 10px 18px 11px;
   background: var(--k-sunken);
   border-top: 1px solid var(--k-line);
 }
@@ -373,9 +379,9 @@ function clearQuery() {
   font: inherit;
   font-size: 11.5px;
   margin-left: auto;
-  padding: 3px 9px;
+  padding: 5px 13px;
   border: 1px solid var(--k-line-2);
-  border-radius: 5px;
+  border-radius: 999px;
   background: var(--k-surface);
   color: var(--k-text-2);
   cursor: pointer;
@@ -397,14 +403,13 @@ function clearQuery() {
 }
 
 .controls {
-  padding: 8px 12px 9px;
+  padding: 8px 18px 12px;
   border-top: 1px solid var(--k-line);
 }
 
 .rail {
   display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   padding: 3px 0;
 }
@@ -423,29 +428,20 @@ function clearQuery() {
 }
 
 .rail > .tag {
-  flex: 0 0 46px;
-  padding-top: 4px;
-  color: var(--k-text-3);
-  font-size: 10.5px;
+  flex: 0 0 48px;
+  color: var(--k-text-2);
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-}
-
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  align-items: center;
 }
 
 .chip {
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.2;
-  padding: 4px 9px;
-  border: 1px solid var(--k-line-2);
-  border-radius: 5px;
-  background: var(--k-surface);
+  padding: 6px 13px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--k-pill);
   color: var(--k-text-2);
   cursor: pointer;
   transition:
@@ -468,12 +464,12 @@ function clearQuery() {
 
 .yearsel {
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.2;
-  padding: 4px 8px;
-  border: 1px solid var(--k-line-2);
-  border-radius: 5px;
-  background: var(--k-surface);
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--k-pill);
   color: var(--k-text-2);
   cursor: pointer;
 }
@@ -491,7 +487,7 @@ function clearQuery() {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding-left: 4px;
+  padding: 4px 12px 4px 5px;
 }
 
 .chip.who :deep(.avatar) {
@@ -501,7 +497,60 @@ function clearQuery() {
 .knob {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex: 0 0 auto;
+}
+
+.knob .tag {
+  color: var(--k-text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+@container (max-width: 720px) {
+  .findbar {
+    flex-wrap: nowrap;
+    padding: 12px 14px;
+  }
+
+  .field {
+    flex-basis: 0;
+  }
+
+  .shelf,
+  .controls {
+    padding-right: 14px;
+    padding-left: 14px;
+  }
+
+  .rail {
+    flex-wrap: wrap;
+  }
+
+  /* On a line of its own, level with the rows above it. */
+  .knob {
+    flex: 1 0 100%;
+    padding-top: 4px;
+  }
+
+  .knob .tag {
+    flex: 0 0 48px;
+  }
+}
+
+/* A phone, where the words in the field are to be read to the end. */
+@container (max-width: 350px) {
+  .findbar {
+    gap: 8px;
+  }
+
+  .field {
+    gap: 6px;
+    padding-inline: 12px;
+  }
+
+  .shelfbtn {
+    padding-inline: 12px;
+  }
 }
 </style>

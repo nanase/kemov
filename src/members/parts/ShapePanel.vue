@@ -114,13 +114,13 @@ const cells = computed(() => {
 
 .cell {
   min-width: 0;
-  padding: 7px 11px 8px;
+  padding: 8px 16px 9px;
   background: var(--k-surface);
 }
 
 .cell dt {
   overflow: hidden;
-  color: var(--k-text-3);
+  color: var(--k-text-2);
   font-size: 10.5px;
   line-height: 1.35;
   text-overflow: ellipsis;
@@ -135,8 +135,8 @@ const cells = computed(() => {
 }
 
 .value {
-  font-size: 17px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
   line-height: 1.4;
 }
 

@@ -15,7 +15,7 @@
   gap: 6px 20px;
   padding-top: 10px;
   border-top: 1px solid var(--k-line);
-  color: var(--k-text-3);
+  color: var(--k-text-2);
   font-size: 11.5px;
 }
 

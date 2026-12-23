@@ -3,11 +3,12 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import SiteShell from '@/shell/SiteShell.vue';
 import UpdatedAt from '@/shell/UpdatedAt.vue';
+import AnnouncementCards from '@/shell/AnnouncementCards.vue';
+import { announcementsOf, type AnnouncementKind } from '@/lib/announcements';
 import { milestonesByChannel } from '@/lib/milestones';
 import { formatDate, formatDateTime } from '@/lib/timeFormat';
 
 import {
-  announcementsOf,
   freshnessOf,
   HEAT_STEPS,
   METRICS,
@@ -16,7 +17,6 @@ import {
   subjectOf,
   totalOf,
   TOTAL_ID,
-  type AnnouncementKind,
   type HeatStep,
   type MetricId,
   type PeriodId,
@@ -24,7 +24,6 @@ import {
   type Subject,
   type SubjectSource,
 } from './model';
-import AnnouncementBand from './parts/AnnouncementBand.vue';
 import MemberLedger from './parts/MemberLedger.vue';
 import MemberRecord from './parts/MemberRecord.vue';
 import SegmentGroup from '@/parts/SegmentGroup.vue';
@@ -109,6 +108,16 @@ const subject = computed<Subject>(() => byId.value.get(selected.value) ?? total.
 const announcements = computed(() => announcementsOf(data.live.value, now.value));
 const states = computed(
   () => new Map<string, AnnouncementKind>(announcements.value.map((row) => [row.channelId, row.kind])),
+);
+
+const announcementCards = computed(() =>
+  announcements.value.flatMap((announcement) => {
+    const member = byId.value.get(announcement.channelId);
+
+    return member === undefined
+      ? []
+      : [{ announcement, name: member.name, avatar: member.avatar, color: member.color }];
+  }),
 );
 
 /** How old the counts are, which is what the three freshness steps are read from. */
@@ -200,21 +209,14 @@ function select(id: string) {
 }
 
 /**
- * Minimal display closes the navigation as well as the announcements and the
- * record (#134). The navigation belongs to the shell above this page, so the
- * page marks the document and the style block below reaches it from there.
- * The mark is removed as the page closes, so it cannot outlive it.
+ * Minimal display closes the links and the announcements, which are the
+ * shell's (`bare`), as well as the record (#134).
  *
  * The record is closed with it: under 900px an open record hides the list, and
  * minimal display takes the record away, which would leave nothing on screen.
  */
 watch(minimal, (on) => {
-  if (on) {
-    sheetOpen.value = false;
-    document.documentElement.dataset.statsMinimal = '1';
-  } else {
-    delete document.documentElement.dataset.statsMinimal;
-  }
+  if (on) sheetOpen.value = false;
 });
 
 function readTheme() {
@@ -241,15 +243,23 @@ onBeforeUnmount(() => {
   clearInterval(clock);
   themeObserver?.disconnect();
   systemTheme.removeEventListener('change', readTheme);
-  delete document.documentElement.dataset.statsMinimal;
 });
 </script>
 
 <template>
-  <SiteShell page="stats" title="けもV 統計">
-    <template #title-aside>
-      <span class="stamp-wrap" :data-freshness="updatedState === 'ok' ? freshness : undefined">
-        <UpdatedAt :at="data.countsFetchedAt.value" :state="updatedState" />
+  <SiteShell page="stats" title="けもV 統計" :bare="minimal">
+    <template #announcements>
+      <AnnouncementCards
+        v-if="announcementCards.length > 0"
+        :cards="announcementCards"
+        :dark
+        selectable
+        @select="select"
+      />
+    </template>
+    <template #nav-aside>
+      <span class="stamp-wrap">
+        <UpdatedAt :at="data.countsFetchedAt.value" :state="updatedState" :freshness />
         <div v-if="alertShown" class="alert" role="status">
           <button type="button" class="alert-close" aria-label="閉じる" @click="alertDismissed = true">×</button>
           <b>最新の数値を取得できません</b>
@@ -259,7 +269,7 @@ onBeforeUnmount(() => {
       <SubscriberNote :subjects="members" />
       <button
         type="button"
-        class="minimal-toggle"
+        class="nav-button"
         :aria-pressed="minimal"
         :aria-label="minimal ? '通常表示' : 'ミニマル表示'"
         :title="minimal ? '通常表示' : 'ミニマル表示'"
@@ -285,8 +295,6 @@ onBeforeUnmount(() => {
     </template>
 
     <div class="stats" :class="{ minimal, 'sheet-open': sheetOpen }">
-      <AnnouncementBand v-if="!minimal" :announcements="announcements" :members="byId" :dark="dark" @select="select" />
-
       <div class="controls">
         <div class="control">
           <span class="caption">指標</span>
@@ -364,8 +372,7 @@ onBeforeUnmount(() => {
 }
 
 /* Everything here sits in a grid, and a grid item is as wide as its content
-   unless it is told otherwise. The announcements are a row that scrolls
-   sideways, so without this the page itself grows instead. */
+   unless it is told otherwise. */
 .stats > * {
   min-width: 0;
 }
@@ -373,29 +380,8 @@ onBeforeUnmount(() => {
 .stamp-wrap {
   display: inline-flex;
   position: relative;
+  min-width: 0;
   align-items: center;
-}
-
-/* The three freshness steps (#134). The shell's badge knows how old the
-   numbers are but not what this page counts as late, so the steps are
-   coloured from here. Colour is never the only sign: the relative time is
-   there to read, and the third step opens the bubble below. */
-.stamp-wrap[data-freshness='warn'] :deep(.updated-at .dot),
-.stamp-wrap[data-freshness='warn'] :deep(.updated-at .age) {
-  color: var(--k-caution);
-}
-
-.stamp-wrap[data-freshness='warn'] :deep(.updated-at .dot) {
-  background: var(--k-caution);
-}
-
-.stamp-wrap[data-freshness='bad'] :deep(.updated-at .dot),
-.stamp-wrap[data-freshness='bad'] :deep(.updated-at .age) {
-  color: var(--k-warn);
-}
-
-.stamp-wrap[data-freshness='bad'] :deep(.updated-at .dot) {
-  background: var(--k-warn);
 }
 
 /* Old numbers speak from the badge they belong to rather than from a strip
@@ -412,7 +398,7 @@ onBeforeUnmount(() => {
   max-width: min(340px, 78cqw);
   padding: 9px 30px 10px 12px;
   border: 1px solid var(--k-warn);
-  border-radius: 6px;
+  border-radius: 12px;
   background: var(--k-surface);
   box-shadow: var(--k-shadow);
 }
@@ -461,35 +447,33 @@ onBeforeUnmount(() => {
   color: var(--k-text);
 }
 
-.minimal-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 5px;
-  background: none;
-  color: var(--k-text-3);
-  cursor: pointer;
-}
+/* On a phone the badge is well in from the edge of the screen, and what hangs
+   from its right end would run off the left of it. This hangs from the band. */
+@container (max-width: 480px) {
+  .stamp-wrap {
+    position: static;
+  }
 
-.minimal-toggle:hover,
-.minimal-toggle[aria-pressed='true'] {
-  background: var(--k-accent-soft);
-  color: var(--k-accent);
-}
+  .alert {
+    top: calc(100% + 2px);
+    right: var(--shell-pad-x);
+    max-width: calc(100cqw - var(--shell-pad-x) * 2);
+  }
 
-.minimal-toggle svg {
-  width: 15px;
-  height: 15px;
+  .alert::before {
+    display: none;
+  }
 }
 
 .controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 14px;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  border-radius: var(--k-radius);
+  box-shadow: var(--k-lift);
+  background: var(--k-surface);
 }
 
 .control {
@@ -500,9 +484,9 @@ onBeforeUnmount(() => {
 
 .caption {
   color: var(--k-text-3);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.12em;
+  white-space: nowrap;
 }
 
 .active-only {
@@ -539,17 +523,17 @@ onBeforeUnmount(() => {
 .left-inner {
   display: grid;
   position: sticky;
-  top: 56px;
+  top: calc(var(--shell-nav-height) + 12px);
   gap: 12px;
   align-content: start;
-  max-height: calc(100vh / var(--k-zoom, 1) - 68px);
+  max-height: calc(100vh / var(--k-zoom, 1) - var(--shell-nav-height) - 24px);
 }
 
 .failed {
   margin: 0;
-  padding: 10px 12px;
+  padding: 10px 14px;
   border: 1px solid var(--k-warn);
-  border-radius: 6px;
+  border-radius: 12px;
   color: var(--k-warn);
   font-size: 12.5px;
 }
@@ -561,6 +545,24 @@ onBeforeUnmount(() => {
 .minimal .left-inner {
   position: static;
   max-height: none;
+}
+
+@container (max-width: 560px) {
+  .controls {
+    padding: 10px;
+  }
+
+  .control {
+    gap: 6px;
+  }
+
+  .controls :deep(.segments button) {
+    padding-inline: 9px;
+  }
+
+  .active-only {
+    margin-left: 0;
+  }
 }
 
 @container (max-width: 1120px) {
@@ -588,13 +590,5 @@ onBeforeUnmount(() => {
   .stats:not(.sheet-open) :deep(.record) {
     display: none;
   }
-}
-</style>
-
-<!-- Not scoped: the navigation minimal display closes belongs to the shell,
-     which is this page's parent rather than part of it. -->
-<style>
-html[data-stats-minimal] .site-nav {
-  display: none;
 }
 </style>

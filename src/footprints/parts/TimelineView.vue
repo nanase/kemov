@@ -770,7 +770,7 @@ function membersOf(channelIds: readonly string[]): Channel[] {
   grid-template-columns: var(--fp-axis) minmax(0, 1fr);
   column-gap: 10px;
   align-items: center;
-  padding: 30px 0 12px;
+  padding: 34px 0 14px;
 }
 
 .year:first-child .year-head {
@@ -787,8 +787,8 @@ function membersOf(channelIds: readonly string[]): Channel[] {
   margin: -9px 0 0 -9px;
   border: 3px solid var(--k-text-2);
   border-radius: 50%;
-  box-shadow: 0 0 0 3px var(--k-bg);
-  background: var(--k-bg);
+  box-shadow: 0 0 0 3px var(--fp-ground);
+  background: var(--fp-ground);
 }
 
 .year-about {
@@ -801,13 +801,14 @@ function membersOf(channelIds: readonly string[]): Channel[] {
 
 .year-about h2 {
   margin: 0;
-  font-size: 30px;
+  color: var(--k-figure);
+  font-size: 44px;
   font-weight: 700;
   line-height: 1.1;
 }
 
 .year-sum {
-  color: var(--k-text-3);
+  color: var(--k-text-2);
   font-size: 12px;
 }
 
@@ -821,9 +822,16 @@ function membersOf(channelIds: readonly string[]): Channel[] {
 
 .faces-label {
   margin-right: 3px;
-  color: var(--k-text-3);
+  color: var(--k-text-2);
   font-size: 12px;
   font-weight: 600;
+}
+
+.year,
+.month,
+.row {
+  /* Clear of the navigation when the page is sent to one of them. */
+  scroll-margin-top: calc(var(--shell-nav-height) + 10px);
 }
 
 .month {
@@ -854,7 +862,7 @@ function membersOf(channelIds: readonly string[]): Channel[] {
   }
 
   100% {
-    box-shadow: 0 0 0 3px var(--k-bg);
+    box-shadow: 0 0 0 3px var(--fp-ground);
   }
 }
 
@@ -868,23 +876,24 @@ function membersOf(channelIds: readonly string[]): Channel[] {
 .month-label-in {
   display: flex;
   position: sticky;
-  top: calc(var(--shell-nav-height, 44px) + 10px);
+  top: calc(var(--shell-nav-height) + 10px);
   flex-direction: column;
   align-items: center;
   margin: 17px 3px 0;
   padding: 3px 0 4px;
   border-radius: 6px;
-  box-shadow: 0 0 0 3px var(--k-bg);
-  background: var(--k-bg);
+  box-shadow: 0 0 0 3px var(--fp-ground);
+  background: var(--fp-ground);
   line-height: 1.15;
 }
 
 .month-year {
-  color: var(--k-text-3);
+  color: var(--k-text-2);
   font-size: 10.5px;
 }
 
 .month-of {
+  color: var(--k-figure);
   font-size: 20px;
   font-weight: 700;
 }
@@ -961,7 +970,7 @@ function membersOf(channelIds: readonly string[]): Channel[] {
   height: var(--fp-node);
   margin-left: calc(var(--fp-node) / -2);
   border-radius: 50%;
-  box-shadow: 0 0 0 5px var(--k-bg);
+  box-shadow: 0 0 0 5px var(--fp-ground);
   background: var(--k-accent);
 }
 
@@ -1045,7 +1054,7 @@ function membersOf(channelIds: readonly string[]): Channel[] {
    to the accent so that a hollow node still has something in it. */
 .row.future .node {
   border: 2px dashed var(--k-accent);
-  background-color: var(--k-bg);
+  background-color: var(--fp-ground);
 }
 
 .row.future .node::after {
@@ -1062,7 +1071,7 @@ function membersOf(channelIds: readonly string[]): Channel[] {
 
 .date-in {
   position: sticky;
-  top: calc(var(--shell-nav-height, 44px) + 10px);
+  top: calc(var(--shell-nav-height) + 10px);
 }
 
 .date b {
@@ -1082,12 +1091,12 @@ function membersOf(channelIds: readonly string[]): Channel[] {
 }
 
 .row.now .date b {
-  color: var(--k-accent);
+  color: var(--k-figure);
 }
 
 .date span {
   display: block;
-  color: var(--k-text-3);
+  color: var(--k-text-2);
   font-size: 11.5px;
   white-space: nowrap;
 }
@@ -1131,7 +1140,7 @@ function membersOf(channelIds: readonly string[]): Channel[] {
 
 @container (max-width: 620px) {
   .year-about h2 {
-    font-size: 25px;
+    font-size: 40px;
   }
 
   .month-year {
