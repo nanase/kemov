@@ -399,10 +399,9 @@ export type GaugeId = (typeof GAUGES)[number]['id'];
  * One gauge's reading of a window.
  *
  * A window with nothing in it reports zero streamed seconds rather than "not
- * measured": the month-by-month line draws that month as a zero, and a gauge
- * that said "—" for the same stretch would contradict the line right beside
- * it. Everything that needs a stream to exist before it means anything - a
- * length per video, chat per stream - stays null.
+ * measured": the days it covers were read and had nothing in them, which is not
+ * the same as nobody having looked. Everything that needs a stream to exist
+ * before it means anything - a length per video, chat per stream - stays null.
  */
 export function gaugeValue(id: GaugeId, totals: WindowTotals): number | null {
   switch (id) {
@@ -842,8 +841,6 @@ export interface HeatCounts {
   /** How many streams touched each weekday, and each time of day. */
   byWeekday: number[];
   byColumn: number[];
-  weekdayMax: number;
-  columnMax: number;
 }
 
 /**
@@ -896,26 +893,7 @@ export function heatCounts(streams: readonly MemberStream[], stepMinutes: number
     max: Math.max(0, ...cells),
     byWeekday,
     byColumn,
-    weekdayMax: Math.max(0, ...byWeekday),
-    columnMax: Math.max(0, ...byColumn),
   };
-}
-
-/** How many shades the heatmap has, the lightest one still a mark. */
-export const HEAT_LEVELS = 4;
-
-/**
- * Which shade a cell takes, on a square-root scale.
- *
- * Linear shading loses the quiet cells of a busy member: one stream against a
- * peak of forty would be a twenty-fifth of full strength, which is not a mark
- * anybody sees. The root lifts the bottom without flattening the top.
- */
-export function heatLevel(value: number, max: number): number {
-  if (value <= 0) return 0;
-  if (max <= 1) return HEAT_LEVELS;
-
-  return Math.max(1, Math.min(HEAT_LEVELS, Math.ceil((Math.sqrt(value) / Math.sqrt(max)) * HEAT_LEVELS)));
 }
 
 /** The busiest cell, which the readout falls back to. */

@@ -356,6 +356,10 @@ const figures = computed(() => [
     height: 72px;
   }
 
+  .span {
+    white-space: normal;
+  }
+
   .name {
     font-size: 17px;
   }

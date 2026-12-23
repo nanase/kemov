@@ -14,6 +14,9 @@ import { freshnessOf } from '@/stats/model';
 import { rankByMetric, type RankingPeriod } from '@/lib/ranking';
 import { formatProperty, readProperty } from '@/type/video';
 
+import { chartColors } from '@/lib/chartColor';
+import { activeMonths, monthFraction } from '@/lib/plot';
+
 import { countClassLabel, formatLength } from './draw';
 import {
   anchorOf,
@@ -241,8 +244,8 @@ const totals = computed(() => (member.value === null ? null : cumulativeOf(membe
  * The ring round the picture, the marks in every chart, the chosen button and
  * the heatmap are all this one member's colour rather than the site's green -
  * which is what a page about one person should look like. `memberInk` is the
- * darker band: several of these colours are too pale to carry a mark or a
- * word at the lighter one.
+ * darker band: several of these colours are too pale to carry a word at the
+ * lighter one. The charts take theirs from `chartColors`.
  */
 const ink = computed(() => (member.value === null ? undefined : memberInk(member.value.color.key, dark.value)));
 /** The same colour under the white text at the top of the page. */
@@ -256,6 +259,7 @@ const pageColors = computed(() =>
         '--seg-on': ink.value,
         '--seg-on-soft': memberInk(member.value.color.key, dark.value, dark.value ? 0.22 : 0.14),
         '--seg-on-ink': 'var(--k-on-accent)',
+        ...chartColors(member.value.color.key, dark.value),
       },
 );
 
@@ -271,6 +275,29 @@ const windows = computed(() => {
     current: windowTotals(rows.value, anchor - span, anchor),
     previous: windowTotals(rows.value, anchor - 2 * span, anchor - span),
     label: `${jstDay(anchor - span)} → ${jstDay(anchor - 1)}（前の 90 日 ${jstDay(anchor - 2 * span)} → ${jstDay(anchor - span - 1)}）`,
+  };
+});
+
+/** The months this member was active in, which are the ones their charts are of. */
+const active = computed(() =>
+  member.value === null
+    ? { from: 0, to: 0 }
+    : activeMonths(
+        monthLabels.value,
+        member.value.activityStartDate,
+        member.value.activityEndDate,
+        months.value === null ? [] : [months.value.streams, months.value.videos, months.value.shorts],
+      ),
+);
+
+/** Where the current window is among those months. */
+const windowSpan = computed(() => {
+  const labels = monthLabels.value.slice(active.value.from, active.value.to);
+  const anchor = windows.value?.anchor ?? 0;
+
+  return {
+    from: monthFraction(anchor - WINDOW_DAYS * 24 * 60 * 60 * 1000, labels),
+    to: monthFraction(anchor, labels),
   };
 });
 
@@ -502,11 +529,14 @@ onBeforeUnmount(() => {
               :current="windows.current"
               :previous="windows.previous"
               :months
+              :active
+              :span="windowSpan"
               :missing="data.missing.value.months"
               :window="windows.label"
             />
             <MonthPanel
               :months="monthLabels"
+              :active
               :row="months"
               :missing="data.missing.value.months"
               :series="state.monthly"
@@ -565,7 +595,14 @@ onBeforeUnmount(() => {
 
         <p v-if="shape === null" class="mv-panel mv-empty">この期間の配信がありません</p>
         <div v-else class="lower">
-          <HourHeatmap class="wide" :streams="behavior.streams" :step @step="step = $event" />
+          <HourHeatmap
+            class="wide"
+            :streams="behavior.streams"
+            :step
+            :color="member.color.key"
+            :dark
+            @step="step = $event"
+          />
           <ShapePanel class="span3" :shape :name="member.name" />
           <StreakPanel :streaks />
           <DistributionPanel
@@ -594,13 +631,13 @@ onBeforeUnmount(() => {
   padding: 12px 14px 8px;
 }
 
-/* The board is one screen tall at 1280px: everything that answers "how are
+/* The board is about one screen tall: everything that answers "how are
    they doing" without scrolling, and only the list scrolls inside it. */
 .board {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 456px;
   gap: 12px;
-  height: 800px;
+  height: 840px;
 }
 
 .board > * {

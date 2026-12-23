@@ -86,6 +86,8 @@ describe('countScale', () => {
   test('runs from zero to a round figure above the largest count', () => {
     expect(countScale(23000)).toEqual({ top: 30000, ticks: [0, 10000, 20000, 30000] });
     expect(countScale(5000)).toEqual({ top: 6000, ticks: [0, 2000, 4000, 6000] });
+    expect(countScale(1).ticks).toEqual([0, 0.5, 1, 1.5]);
+    expect(countScale(1, 1)).toEqual({ top: 2, ticks: [0, 1, 2] });
   });
 
   test('leaves room above the largest count for its label', () => {

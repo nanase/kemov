@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
-import SparkLine from '@/parts/SparkLine.vue';
+import SparkBars from '@/parts/SparkBars.vue';
 import { formatCount } from '@/lib/numberFormat';
+
+import type { MonthRange } from '@/lib/plot';
 
 import { formatLength, formatRate } from '../draw';
 import { GAUGES, gaugeChange, gaugeSeries, gaugeValue, type WindowTotals } from '../model';
@@ -12,16 +14,20 @@ import type { ChannelMonths } from '@/type/api';
  * The last ninety days, six measures at a time.
  *
  * Every gauge is built the same way - the figure, how it compares with the
- * ninety days before it, the whole history as a thin line, and what the
- * previous ninety days actually were - so that no measure looks more
+ * ninety days before it, their whole time as small bars with these ninety days
+ * marked, and what the previous ninety days actually were - so that no measure looks more
  * important than another. The comparison is never coloured: streaming less
  * this quarter is not a failure, and green and red would say it was (#136).
  */
-const { current, previous, months, window, missing } = defineProps<{
+const { current, previous, months, active, span, window, missing } = defineProps<{
   current: WindowTotals;
   previous: WindowTotals;
   /** This member's own month-by-month series, or null while it is on its way. */
   months: ChannelMonths | null;
+  /** The months the member was active in, which are the ones drawn. */
+  active: MonthRange;
+  /** Where the ninety days are among those months, as shares of them. */
+  span: { from: number; to: number };
   /** Which days the two windows covered, written out. */
   window: string;
   /** True when the monthly record was asked for and never arrived. */
@@ -47,7 +53,7 @@ const gauges = computed(() =>
       unit: gauge.unit,
       value: write(gauge.id, gauge.kind, value),
       change: change === null ? '—' : change === 0 ? '±0%' : `${change > 0 ? '▲ +' : '▼ −'}${Math.abs(change)}%`,
-      series: months === null ? [] : gaugeSeries(months, gauge.id),
+      series: months === null ? [] : gaugeSeries(months, gauge.id).slice(active.from, active.to),
       previous: write(gauge.id, gauge.kind, gaugeValue(gauge.id, previous)),
     };
   }),
@@ -72,8 +78,8 @@ const hasSeries = (series: readonly (number | null)[]) => series.some((value) =>
           <div class="value mv-n">
             {{ gauge.value }}<small v-if="gauge.unit"> {{ gauge.unit }}</small>
           </div>
-          <SparkLine v-if="hasSeries(gauge.series)" class="line" :values="gauge.series" kind="level" />
-          <!-- A line nobody could read is not a line of zeros. Saying which
+          <SparkBars v-if="hasSeries(gauge.series)" class="bars" :values="gauge.series" :span />
+          <!-- A chart nobody could read is not a chart of zeros. Saying which
                it is keeps "they did nothing" apart from "this did not
                arrive". -->
           <div v-else class="none">{{ missing ? '取得できませんでした' : '記録がありません' }}</div>
@@ -139,29 +145,16 @@ const hasSeries = (series: readonly (number | null)[]) => series.some((value) =>
   font-weight: 400;
 }
 
-/* A thin line of every month (#136), not a filled shape: the gauge above it
-   is the figure, and a solid block under it would read as a second one. */
-.line {
-  display: block;
-  width: 100%;
-  height: 26px;
+.bars {
+  height: 44px;
 }
 
-.line :deep(.line) {
-  stroke: var(--mv-key);
-  stroke-width: 1.25px;
-}
-
-.line :deep(.area) {
-  display: none;
-}
-
-/* The line's place is kept, so a gauge without a history is the same height
+/* The chart's place is kept, so a gauge without a history is the same height
    as one with it and the row does not go ragged. */
 .none {
   display: flex;
   align-items: flex-end;
-  height: 26px;
+  height: 44px;
   border-bottom: 1px dotted var(--k-line-2);
   color: var(--k-text-3);
   font-size: 10.5px;

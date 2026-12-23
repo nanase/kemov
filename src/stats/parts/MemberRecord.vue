@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
+import { chartColors } from '@/lib/chartColor';
 import { memberAccent, memberColor } from '@/lib/memberColor';
 import type { AnnouncementKind } from '@/lib/announcements';
 import { formatCount } from '@/lib/numberFormat';
@@ -21,6 +22,7 @@ import {
   type Subject,
 } from '../model';
 import MemberAvatar from '@/parts/MemberAvatar.vue';
+import type { MonthFace } from '@/parts/MonthBars.vue';
 import MilestoneTrail from '@/parts/MilestoneTrail.vue';
 import { drawStatus, type MilestoneStatus } from '@/lib/milestones';
 import MilestoneRows from './MilestoneRows.vue';
@@ -63,11 +65,25 @@ const emit = defineEmits<{ metric: [id: MetricId]; series: [id: SeriesId]; step:
 // it: one row of ids, written the way a segment group reads them.
 const STEPS = HEAT_STEPS.map(({ id, label }) => ({ id: String(id), label }));
 
-const colors = computed(() =>
-  subject.color === null
+const colors = computed(() => ({
+  ...(subject.color === null
     ? { '--member-color': 'var(--k-accent)', '--member-accent': dark ? '#9df0e0' : '#064b42' }
-    : { '--member-color': memberColor(subject.color, dark), '--member-accent': memberAccent(subject.color, dark) },
-);
+    : { '--member-color': memberColor(subject.color, dark), '--member-accent': memberAccent(subject.color, dark) }),
+  ...chartColors(subject.color, dark),
+}));
+
+/** Who made their debut in which month: everybody for the sum, and the one member otherwise. */
+const faces = computed(() => {
+  const byMonth = new Map<number, MonthFace[]>();
+
+  for (const { id, name, avatar, color, activityStartDate } of subject.members ?? [subject]) {
+    const index = months.indexOf(activityStartDate.slice(0, 7));
+
+    if (index !== -1) byMonth.set(index, [...(byMonth.get(index) ?? []), { id, name, avatar, color }]);
+  }
+
+  return byMonth;
+});
 
 const figures = computed(() =>
   METRICS.map((m) => ({
@@ -198,7 +214,15 @@ const seriesItems = SERIES.map((s) => ({
           :name="subject.name"
         />
       </template>
-      <MonthChart v-else :values="subject.months[series]" :months="months" :series="chosenSeries" />
+      <MonthChart
+        v-else
+        :values="subject.months[series]"
+        :months="months"
+        :series="chosenSeries"
+        :faces="faces"
+        :subject="subject.id"
+        :dark="dark"
+      />
     </div>
 
     <div class="block">
@@ -213,7 +237,7 @@ const seriesItems = SERIES.map((s) => ({
           />
         </div>
       </div>
-      <StreamHeatmap :spans="subject.spans" :step="step" :color="subject.color" />
+      <StreamHeatmap :spans="subject.spans" :step="step" :color="subject.color" :dark="dark" />
     </div>
 
     <div class="block">
