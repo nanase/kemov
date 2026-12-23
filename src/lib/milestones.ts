@@ -231,14 +231,19 @@ export interface CountScale {
  *
  * Zero is always the bottom. A scale cut off above zero would make a member
  * who went from 9,000 to 1万 look as if they had grown tenfold.
+ *
+ * A step is never smaller than `least`.
  */
-export function countScale(largest: number): CountScale {
+export function countScale(largest: number, least = 0): CountScale {
   if (!(largest > 0)) return { top: 1, ticks: [0, 1] };
 
   const headroom = largest * 1.1;
   const rough = headroom / 3;
   const power = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 5, 10].map((m) => m * power).find((s) => s >= rough)!;
+  const step = Math.max(
+    least,
+    [1, 2, 5, 10].map((m) => m * power).find((s) => s >= rough)!,
+  );
   const top = Math.ceil(headroom / step) * step;
 
   return { top, ticks: Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step) };
@@ -263,7 +268,7 @@ export function labelSides(fractions: readonly number[], gap: number): ('above' 
   });
 }
 
-/** One month's bar, estimated from the milestones. */
+/** One month's count, estimated from the milestones. */
 export interface MonthEstimate {
   count: number;
   /**
@@ -296,13 +301,13 @@ function dayOf(date: string): number {
  * puts it (#239). That month and the ones up to the first milestone are
  * interpolated like any other; the start is where the line comes up from,
  * not a known count. Months before it are null: nothing is known there, and
- * a bar of zero would say the channel had nobody. So are the months after
+ * a zero would say the channel had nobody. So are the months after
  * the last milestone when today's count was not read, rather than a guess
  * at where it went.
  *
  * The months after a member's activity ended are null as well. Their count
  * still moves, and the line towards today's count still runs through them,
- * but a bar there was hard to read apart from the rest in any form tried,
+ * but a mark there was hard to read apart from the rest in any form tried,
  * and the user chose none over a hard one (2026-09-26).
  */
 export function monthlyEstimates(

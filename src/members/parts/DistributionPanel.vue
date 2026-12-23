@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, useTemplateRef, watch } from 'vue';
+
+import ChartNote from '@/parts/ChartNote.vue';
+import { useElementSize } from '@/lib/useElementSize';
 
 import type { Distribution } from '../model';
 import VideoThumb from './VideoThumb.vue';
@@ -16,10 +19,10 @@ export interface EdgeEntry {
 /**
  * How one measure is spread across this member's streams.
  *
- * The darker bar is the class the middle stream falls in, which is what turns
+ * Every scale is this member's own (#136), so two of these panels side by side
+ * say nothing about each other. The darker bar is the class the middle stream falls in, which is what turns
  * a shape into a reading: a long tail to the right means most streams are
- * shorter than the widest bar suggests. Every scale is this member's own
- * (#136), so two of these panels side by side say nothing about each other.
+ * shorter than the widest bar suggests.
  */
 const { title, note, distribution, axis, entries, classLabel } = defineProps<{
   title: string;
@@ -32,19 +35,56 @@ const { title, note, distribution, axis, entries, classLabel } = defineProps<{
   classLabel: (index: number) => string;
 }>();
 
+const chart = useTemplateRef<HTMLElement>('chart');
+const { width } = useElementSize(chart);
+const pointed = ref<number | null>(null);
+
 const bars = computed(() => {
   if (distribution === null) return [];
 
   const peak = Math.max(1, ...distribution.bins);
+  const first = distribution.bins.indexOf(peak);
 
   return distribution.bins.map((count, index) => ({
     index,
     count,
     height: (count / peak) * 100,
     middle: index === distribution.medianBin,
+    /** The largest class has its count over it: the first of them where several are. */
+    peak: index === first,
+    name: classLabel(index),
     label: `${classLabel(index)} ${count} 本`,
   }));
 });
+
+/** How tall the bars are at most, and what is kept over them for the figure. */
+const TALL = 92;
+const HEAD = 18;
+
+const pointedNote = computed(() => {
+  const bar = pointed.value === null ? undefined : bars.value[pointed.value];
+
+  if (bar === undefined) return null;
+
+  return {
+    x: (width.value * (bar.index + 0.5)) / bars.value.length,
+    y: Math.max(44, HEAD + TALL * (1 - bar.height / 100)),
+    lead: bar.name,
+    value: `${bar.count} 本`,
+  };
+});
+
+/** A finger that was lifted leaves the note where it was, to be read. */
+function onLeave(event: PointerEvent) {
+  if (event.pointerType !== 'touch') pointed.value = null;
+}
+
+watch(
+  () => distribution,
+  () => {
+    pointed.value = null;
+  },
+);
 </script>
 
 <template>
@@ -56,15 +96,36 @@ const bars = computed(() => {
     </div>
     <p v-if="distribution === null" class="mv-empty">この期間の記録がありません</p>
     <div v-else class="mv-body">
-      <div class="bars" aria-hidden="true">
-        <span v-for="bar in bars" :key="bar.index" :class="{ middle: bar.middle }" :title="bar.label">
-          <i :style="{ height: `${bar.height.toFixed(1)}%` }"></i>
+      <div
+        ref="chart"
+        class="bars"
+        :style="{ '--tall': `${TALL}px`, '--head': `${HEAD}px` }"
+        aria-hidden="true"
+        @pointerleave="onLeave"
+        @pointercancel="pointed = null"
+      >
+        <span
+          v-for="bar in bars"
+          :key="bar.index"
+          :class="{ middle: bar.middle, pointed: bar.index === pointed }"
+          @pointerenter="pointed = bar.index"
+        >
+          <b v-if="bar.peak && bar.index !== pointed" class="mv-n">{{ bar.count }}</b>
+          <i v-if="bar.count > 0" :style="{ height: `${bar.height.toFixed(1)}%`, '--order': bar.index }"></i>
         </span>
+        <ChartNote
+          v-if="pointedNote"
+          :x="pointedNote.x"
+          :y="pointedNote.y"
+          :width
+          :lead="pointedNote.lead"
+          :value="pointedNote.value"
+        />
       </div>
 
-      <!-- The same bars in words. `title` is a hint, not a reading: it needs a
-           pointer to appear at all, so on its own it leaves the distribution
-           unreadable to anybody who cannot hover (#136). -->
+      <!-- The same bars in words. The note needs a pointer to appear at all, so
+           on its own it leaves the distribution unreadable to anybody who
+           cannot point (#136). -->
       <ul class="reader-only">
         <li v-for="bar in bars" :key="bar.index">{{ bar.label }}</li>
       </ul>
@@ -89,40 +150,64 @@ const bars = computed(() => {
 .bars {
   display: flex;
   position: relative;
-  gap: 2px;
-  align-items: flex-end;
-  height: 88px;
+  align-items: stretch;
+  height: calc(var(--tall) + var(--head));
+  border-bottom: 1px solid var(--k-line-2);
+  touch-action: pan-y;
 }
 
-.bars::before {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 1px;
-  background: var(--k-line);
-}
-
-.bars span {
+.bars span:not(.chart-note) {
   display: flex;
   flex: 1 1 0;
-  align-items: flex-end;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
   min-width: 0;
-  height: 100%;
+  padding: var(--head) 2px 0;
+  border-radius: 6px 6px 0 0;
+}
+
+.bars span.pointed {
+  background: color-mix(in srgb, var(--chart-top) 12%, transparent);
 }
 
 .bars i {
   display: block;
+  flex: none;
   width: 100%;
   min-height: 1px;
-  border-radius: 1px 1px 0 0;
-  background: var(--mv-bar);
+  border-radius: 5px 5px 0 0;
+  background: linear-gradient(
+    color-mix(in srgb, var(--chart-top) 62%, var(--k-surface)),
+    color-mix(in srgb, var(--chart-top) 34%, var(--k-surface))
+  );
+  transform-origin: bottom;
+  animation: distribution-grow 0.6s cubic-bezier(0.2, 0.8, 0.3, 1) calc(var(--order) * 25ms) backwards;
+}
+
+.bars span > b {
+  height: 0;
+  font-size: 12px;
+  line-height: 1;
+  transform: translateY(-15px);
+  white-space: nowrap;
 }
 
 /* The class the middle stream falls in. */
 .bars span.middle i {
-  background: var(--mv-key);
+  background: linear-gradient(var(--chart-top), var(--chart-foot));
+}
+
+@keyframes distribution-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bars i {
+    animation: none;
+  }
 }
 
 /* Read out but never drawn: the bars above say the same thing to everyone who

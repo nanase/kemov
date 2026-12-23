@@ -2,10 +2,12 @@
 import { computed, ref, watch } from 'vue';
 
 import MilestoneTrail from '@/parts/MilestoneTrail.vue';
+import MonthBars from '@/parts/MonthBars.vue';
 import SegmentGroup from '@/parts/SegmentGroup.vue';
 import { memberAccent, memberColor } from '@/lib/memberColor';
 import { drawStatus, MILESTONE_HEADING, type MilestoneStatus } from '@/lib/milestones';
 import { DASH, formatCount } from '@/lib/numberFormat';
+import type { MonthRange } from '@/lib/plot';
 
 import { formatLength } from '../draw';
 import { isMilestoneTab, MONTHLY_TABS, monthlySeries, type MonthlyTabId } from '../model';
@@ -15,18 +17,19 @@ import type { ChannelMonths, SubscriberMilestone } from '@/type/api';
  * Month by month, one measure at a time.
  *
  * The bars are scaled against this member's own largest month and nothing
- * else (#136). A line at each turn of the year is the only gridline: the
- * months either side of one are a year apart, and without the mark a reader
- * counts twelve bars to find out.
+ * else (#136), and over the months they were active in and no others: the rest
+ * of the site's months would be an empty stretch that says nothing of them.
  *
  * The last tab is the member's subscriber milestones (#225), which are not a
- * month series: it draws the same points and card as the statistics page, on
- * the same month axis, and says so in its heading.
+ * month series: it draws the same points and card as the statistics page, over
+ * every month the site knows, and says so in its heading.
  */
-const { months, row, series, missing, milestones, milestoneStatus, now, today, name, start, color, dark } =
+const { months, active, row, series, missing, milestones, milestoneStatus, now, today, name, start, color, dark } =
   defineProps<{
     /** Every month the site knows, as `YYYY-MM`, oldest first. */
     months: readonly string[];
+    /** The ones this member was active in. */
+    active: MonthRange;
     /** This member's series, or null while they are on their way. */
     row: ChannelMonths | null;
     series: MonthlyTabId;
@@ -63,10 +66,10 @@ const trailStatus = computed<MilestoneStatus>(() => drawStatus(milestoneStatus, 
 const pointed = ref<number | null>(null);
 const chosen = ref<number | null>(null);
 
+const drawn = computed(() => months.slice(active.from, active.to));
 const values = computed(() =>
-  row === null || monthSeries.value === null ? [] : monthlySeries(row, monthSeries.value),
+  row === null || monthSeries.value === null ? [] : monthlySeries(row, monthSeries.value).slice(active.from, active.to),
 );
-const peak = computed(() => Math.max(1, ...values.value.map((value) => value ?? 0)));
 
 /**
  * The month the readout opens on: the newest one with something in it.
@@ -89,21 +92,10 @@ const newest = computed(() => {
 
 const at = computed(() => pointed.value ?? chosen.value ?? newest.value);
 
-const bars = computed(() =>
-  months.map((month, index) => ({
-    month,
-    index,
-    value: values.value[index] ?? null,
-    height: ((values.value[index] ?? 0) / peak.value) * 100,
-    // The first month of a year carries the gridline, and its label.
-    year: index === 0 || month.slice(0, 4) !== months[index - 1]?.slice(0, 4) ? month.slice(0, 4) : null,
-  })),
-);
-
 const readout = computed(() => {
-  const index = at.value;
+  if (at.value === null || row === null) return null;
 
-  if (index === null || row === null) return null;
+  const index = active.from + at.value;
 
   const streams = row.streams[index] ?? null;
   const videos = row.videos[index] ?? null;
@@ -127,27 +119,38 @@ const readout = computed(() => {
 
 const seriesItems = MONTHLY_TABS.map((entry) => ({ id: entry.id, label: entry.label }));
 
-function label(index: number): string {
+const tick = (value: number) =>
+  `${formatCount(value, Number.isInteger(value) ? 0 : 1)}${series === 'hours' ? '時間' : ''}`;
+
+function write(value: number | null): string {
+  if (value === null) return '記録なし';
+  if (series === 'hours') return formatLength(value * 3600);
+
+  return series === 'streams' ? `${formatCount(value)} 本` : formatCount(value);
+}
+
+function describe(index: number): string {
   const value = values.value[index] ?? null;
   const written =
     value === null ? '記録がありません' : series === 'hours' ? formatLength(value * 3600) : formatCount(value);
 
-  return `${months[index]} ${written}`;
+  return `${drawn.value[index]} ${written}`;
 }
 
-function move(step: number) {
-  const from = at.value ?? 0;
-
-  chosen.value = Math.min(months.length - 1, Math.max(0, from + step));
-}
-
+// The chart is not on the page to say so itself while the milestones are.
 watch(
-  () => row,
+  () => series,
   () => {
-    chosen.value = null;
     pointed.value = null;
   },
 );
+
+// The months are told by their place among the ones drawn, which is another
+// month once those are others.
+watch([() => row, () => active.from, () => active.to], () => {
+  chosen.value = null;
+  pointed.value = null;
+});
 </script>
 
 <template>
@@ -192,26 +195,20 @@ watch(
         </template>
       </div>
       <div class="chart">
-        <div class="bars" @mouseleave="pointed = null">
-          <button
-            v-for="bar in bars"
-            :key="bar.month"
-            type="button"
-            :class="{ year: bar.year !== null }"
-            :tabindex="bar.index === at ? 0 : -1"
-            :aria-current="bar.index === at ? 'true' : undefined"
-            :aria-label="label(bar.index)"
-            @mouseover="pointed = bar.index"
-            @focus="chosen = bar.index"
-            @click="chosen = bar.index"
-            @keydown.left.prevent="move(-1)"
-            @keydown.right.prevent="move(1)"
-          >
-            <i :style="{ height: `${bar.height.toFixed(2)}%` }"></i>
-            <u v-if="bar.year">{{ bar.year }}</u>
-          </button>
-        </div>
-        <div class="axis"></div>
+        <MonthBars
+          v-model:pointed="pointed"
+          :months="drawn"
+          :values
+          label="月ごとの推移"
+          :write
+          :tick
+          :dark
+          pickable
+          :at
+          :describe
+          :run="`${name}/${series}`"
+          @pick="chosen = $event"
+        />
       </div>
     </template>
   </div>
@@ -223,98 +220,33 @@ watch(
 }
 
 .chart {
-  display: flex;
   flex: 1 1 auto;
-  flex-direction: column;
   min-height: 0;
-  padding: 10px 12px 4px;
+  padding: 8px 8px 4px;
 }
 
-.bars {
-  display: flex;
-  position: relative;
-  flex: 1 1 auto;
-  gap: 2px;
-  align-items: flex-end;
-  min-height: 0;
-}
-
-.bars::before {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 1px;
-  background: var(--k-line);
-}
-
-.bars button {
-  display: flex;
-  position: relative;
-  flex: 1 1 0;
-  align-items: flex-end;
-  min-width: 0;
-  max-width: 56px;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 2px;
-  background: none;
-  cursor: pointer;
-}
-
-/* The turn of the year, drawn behind the bars. */
-.bars button.year::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -1px;
-  width: 1px;
-  background: var(--k-line-2);
-  opacity: 0.7;
-}
-
-.bars button i {
-  display: block;
-  position: relative;
-  width: 100%;
-  min-height: 2px;
-  border-radius: 1px 1px 0 0;
-  background: var(--mv-bar);
-}
-
-.bars button:hover i,
-.bars button[aria-current='true'] i {
-  background: var(--mv-key);
-}
-
-.bars button u {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  margin-top: 3px;
-  color: var(--k-text-3);
-  font-size: 10.5px;
-  line-height: 1.2;
-  text-decoration: none;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.axis {
-  flex: none;
-  height: 18px;
-}
-
-/* In the two-column board the panel is what is left of a screen-tall column,
-   and the chart is shorter than the trail's own height, which would push its
-   legend out of the panel. */
+/* In the two-column board the panel is what is left of the column, which is
+   less where the panels over it have a line more. The trail's chart takes what
+   its axis and legend leave, so that neither is pushed out of the panel. */
 @container (min-width: 1121px) {
+  .trail {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .trail :deep(.milestone-trail) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .trail :deep(.plot) {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
   .trail :deep(.area) {
-    height: 184px;
+    height: auto;
   }
 }
 

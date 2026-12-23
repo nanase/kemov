@@ -7,7 +7,6 @@ import {
   freshnessOf,
   HEAT_STEPS,
   heatGrid,
-  heatPeak,
   knownId,
   METRICS,
   metricDef,
@@ -283,7 +282,6 @@ describe('heatGrid', () => {
   test('is empty for a member with no streams', () => {
     const grid = heatGrid([], 60);
 
-    expect(heatPeak(grid)).toEqual(1);
     expect(busiestCell(grid)).toEqual({ day: 0, slot: 0, minutes: 0 });
   });
 
@@ -305,6 +303,5 @@ describe('heatGrid', () => {
     const grid = heatGrid([...sundayEvening, wednesdayNoon, 60, wednesdayNoon, 60], 60);
 
     expect(busiestCell(grid)).toEqual({ day: 3, slot: 13, minutes: 120 });
-    expect(heatPeak(grid)).toEqual(120);
   });
 });

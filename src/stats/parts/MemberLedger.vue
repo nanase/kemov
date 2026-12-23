@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
+import { chartColors } from '@/lib/chartColor';
 import { memberColor } from '@/lib/memberColor';
 import { formatCount } from '@/lib/numberFormat';
 import { changeSign, formatChange } from '../draw';
@@ -16,9 +17,9 @@ import {
 } from '../model';
 import type { AnnouncementKind } from '@/lib/announcements';
 import MemberAvatar from '@/parts/MemberAvatar.vue';
-import SparkLine from '@/parts/SparkLine.vue';
+import SparkBars from '@/parts/SparkBars.vue';
 import { monthlyEstimates } from '@/lib/milestones';
-import MilestoneBars from './MilestoneBars.vue';
+import CountCurve from './CountCurve.vue';
 
 /**
  * The eleven members and their sum, in the order the API sends them.
@@ -64,9 +65,10 @@ const headings = computed(() => ({
 }));
 
 function rowStyle(subject: Subject) {
-  if (subject.color === null) return undefined;
+  if (subject.color === null) return chartColors(null, dark);
 
   return {
+    ...chartColors(subject.color, dark),
     '--member-color': memberColor(subject.color, dark),
     '--member-pick': memberColor(subject.color, dark, dark ? 0.22 : 0.16),
   };
@@ -136,7 +138,7 @@ function press(id: string) {
           </td>
           <td class="c-spark">
             <template v-if="series === 'milestones'">
-              <MilestoneBars
+              <CountCurve
                 v-if="subject.milestones.length > 0"
                 :estimates="
                   monthlyEstimates(
@@ -148,16 +150,16 @@ function press(id: string) {
                     subject.activityStartDate,
                   )
                 "
-                aria-hidden="true"
               />
             </template>
-            <SparkLine v-else :values="subject.months[series]" kind="flow" />
+            <SparkBars v-else :values="subject.months[series]" />
             <span class="pick" aria-hidden="true"></span>
           </td>
         </tr>
       </tbody>
       <tfoot>
         <tr
+          :style="rowStyle(total)"
           :aria-selected="selected === total.id"
           :data-selected="selected === total.id ? '' : undefined"
           :data-pressable="minimal ? undefined : ''"
@@ -181,7 +183,7 @@ function press(id: string) {
           </td>
           <td class="c-spark">
             <!-- Announced counts are never added up, so the sum has no milestones to draw. -->
-            <SparkLine v-if="series !== 'milestones'" :values="total.months[series]" kind="flow" />
+            <SparkBars v-if="series !== 'milestones'" :values="total.months[series]" />
             <span class="pick" aria-hidden="true"></span>
           </td>
         </tr>

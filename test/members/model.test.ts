@@ -11,7 +11,6 @@ import {
   gaugeValue,
   highlightParts,
   heatCounts,
-  heatLevel,
   jstDay,
   memberStreams,
   monthlySeries,
@@ -316,13 +315,6 @@ describe('heatCounts', () => {
 
     expect(busiestCell(heat)).toEqual({ weekday: 2, column: 12, value: 2 });
     expect(busiestCell(heatCounts([], 60))).toBeNull();
-  });
-
-  // Linear shading would lose one stream against a peak of forty.
-  test('keeps the quietest cell visible', () => {
-    expect(heatLevel(1, 40)).toBeGreaterThanOrEqual(1);
-    expect(heatLevel(40, 40)).toEqual(4);
-    expect(heatLevel(0, 40)).toEqual(0);
   });
 });
 

@@ -7,22 +7,20 @@
  * class here is prefixed so that nothing can reach another page's markup.
  *
  * The colours are the shell's own tokens (src/shell/tokens.css) apart from
- * `--mv-key` and `--mv-bar` below, which are the member being read.
+ * `--mv-key` below, which is the member being read.
  */
 
 /*
  * The member being read is the page's colour.
  *
- * Both names are set from the chosen member by MembersPage.vue and fall back
- * to the site's accent only for the moment before the first answer arrives.
- * `--mv-key` is the colour itself; `--mv-bar` is the same colour softened for
- * the marks a chart fills. #136's rule - a member's colour tells people apart
+ * Set from the chosen member by MembersPage.vue, and the site's accent only for
+ * the moment before the first answer arrives. The charts have colours of their
+ * own, which @/lib/chartColor.ts makes from the same member's. #136's rule - a member's colour tells people apart
  * - is not touched by this: the page holds one member at a time, so nothing
  * here is ever read against another member's colour.
  */
 .mv-page {
   --mv-key: var(--k-accent);
-  --mv-bar: color-mix(in srgb, var(--mv-key) 62%, transparent);
 
   display: grid;
   grid-template-columns: minmax(0, 1fr);

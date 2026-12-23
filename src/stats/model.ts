@@ -419,8 +419,3 @@ export function dayPeaks(grid: readonly (readonly number[])[]): (HeatCell & { to
     return { ...peak, total };
   });
 }
-
-/** The largest cell in the grid, which every cell's shade is read against. */
-export function heatPeak(grid: readonly (readonly number[])[]): number {
-  return Math.max(1, ...grid.map((row) => Math.max(0, ...row)));
-}
