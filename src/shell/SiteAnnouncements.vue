@@ -26,9 +26,10 @@ const RETRY_MS = 600_000;
 /**
  * How old an answer may be and still say what is on air. While its database
  * cannot be read, the API goes on giving the last answer it had for hours, by
- * when a stream it calls live may be long over.
+ * when a stream it calls live may be long over. An answer goes on ageing once
+ * it is shown, so this is asked at every tick and not only when it arrives.
  */
-const TRUSTED_SECONDS = 600;
+const TRUSTED_MS = 600_000;
 
 /** How often "within the hour" and "today" are worked out again. */
 const TICK_MS = 30_000;
@@ -36,6 +37,8 @@ const TICK_MS = 30_000;
 const dark = useDarkTheme();
 const now = ref(Date.now());
 const streams = ref<LiveStream[]>([]);
+/** When the API put the answer together, which may be well before it was read. */
+const builtAt = ref(0);
 const channels = ref<Channel[]>([]);
 let clock: ReturnType<typeof setInterval> | undefined;
 
@@ -44,8 +47,6 @@ const { start, stop } = useIntervalAction(
   async () => {
     const { data, freshness } = await getLive();
 
-    if (freshness.staleSeconds > TRUSTED_SECONDS) throw new Error('what is on air is too old to show');
-
     const live = data.streams;
     const named = new Set(channels.value.map((channel) => channel.channelId));
 
@@ -53,6 +54,7 @@ const { start, stop } = useIntervalAction(
     if (live.some((stream) => !named.has(stream.channelId))) channels.value = (await getChannels()).data.channels;
 
     streams.value = live;
+    builtAt.value = Date.now() - freshness.staleSeconds * 1000;
 
     return REFRESH_MS;
   },
@@ -65,6 +67,8 @@ const { start, stop } = useIntervalAction(
 );
 
 const cards = computed(() => {
+  if (now.value - builtAt.value > TRUSTED_MS) return [];
+
   const byId = new Map(channels.value.map((channel) => [channel.channelId, channel]));
 
   return announcementsOf(streams.value, now.value).flatMap((announcement) => {

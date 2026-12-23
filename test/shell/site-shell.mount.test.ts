@@ -59,4 +59,21 @@ describe('the announcements of the shell', () => {
     answer(3600);
     expect((await open()).text()).toBe('');
   });
+
+  it('go once the answer they are from has grown too old, before the next is asked for', async () => {
+    vi.useFakeTimers();
+
+    try {
+      answer(500);
+
+      const hero = await open();
+      expect(hero.text()).toContain('on air now');
+
+      await vi.advanceTimersByTimeAsync(150_000);
+      expect(getLive).toHaveBeenCalledOnce();
+      expect(hero.text()).toBe('');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
