@@ -89,6 +89,8 @@ const source = computed<SubjectSource>(() => ({
     streamSeconds: [],
     chatMessages: [],
     chatUniqueUsers: [],
+    chatStreams: [],
+    chatMissing: [],
     views: [],
   },
   spans: new Map((data.streams.value?.channels ?? []).map((c) => [c.channelId, c.spans])),

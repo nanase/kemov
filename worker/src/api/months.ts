@@ -30,11 +30,31 @@ interface AggregateRow {
   stream_seconds: number;
   chat_messages: number;
   chat_unique_users: number;
+  chat_streams: number;
+  chat_missing: number;
   views: number;
 }
 
-/** The series, summed the same way: null before a member exists counts as nothing, and 0 after is a real answer. */
-const SERIES = ['streams', 'videos', 'shorts', 'streamSeconds', 'chatMessages', 'chatUniqueUsers', 'views'] as const;
+/**
+ * The series, summed the same way: null before a member exists counts as
+ * nothing, and 0 after is a real answer.
+ *
+ * The two of chat are null as well in a month whose streams all have their chat
+ * unread (#342). `chatStreams` is how many streams the two are of, and
+ * `chatMissing` how many have begun without their chat having been read, so
+ * that a sum made of some of a month's streams can be shown as one.
+ */
+const SERIES = [
+  'streams',
+  'videos',
+  'shorts',
+  'streamSeconds',
+  'chatMessages',
+  'chatUniqueUsers',
+  'chatStreams',
+  'chatMissing',
+  'views',
+] as const;
 
 type SeriesName = (typeof SERIES)[number];
 
@@ -45,14 +65,19 @@ const COLUMN: Readonly<Record<SeriesName, keyof AggregateRow>> = {
   streamSeconds: 'stream_seconds',
   chatMessages: 'chat_messages',
   chatUniqueUsers: 'chat_unique_users',
+  chatStreams: 'chat_streams',
+  chatMissing: 'chat_missing',
   views: 'views',
 };
 
-/** One channel's row in the response: the seven counted series. */
+/** One channel's row in the response. */
 type ChannelSeries = { channelId: string } & Record<SeriesName, (number | null)[]>;
 
-/** The `total` object's shape: the seven series summed. */
-type Total = Record<SeriesName, number[]>;
+/** The `total` object's shape: the series summed. */
+type Total = Record<SeriesName, (number | null)[]>;
+
+/** The series that say nothing in a month whose chat is all unread. */
+const CHAT_SUMS = ['chatMessages', 'chatUniqueUsers'] as const satisfies readonly SeriesName[];
 
 /**
  * The month an instant falls in, Japan time.
@@ -98,6 +123,10 @@ async function listChannels(db: D1Database): Promise<ChannelRow[]> {
  * to NULL. Left as NULL it would be indistinguishable from a month `video`
  * never mentions at all, which the caller is entitled to read as an honest
  * zero once the channel has debuted.
+ *
+ * Chat is the one that is not left at that (#342): `chat_missing` counts the
+ * streams its sums leave out. A stream that has yet to begin has no chat to
+ * read, and is not one of them.
  */
 async function monthlyTotals(db: D1Database): Promise<AggregateRow[]> {
   const { results } = await db
@@ -111,6 +140,9 @@ async function monthlyTotals(db: D1Database): Promise<AggregateRow[]> {
               SUM(CASE WHEN type = 'streaming' THEN COALESCE(duration_seconds, 0) ELSE 0 END) AS stream_seconds,
               SUM(COALESCE(chat_message_count, 0)) AS chat_messages,
               SUM(COALESCE(chat_unique_user_count, 0)) AS chat_unique_users,
+              SUM(CASE WHEN type = 'streaming' AND chat_message_count IS NOT NULL THEN 1 ELSE 0 END) AS chat_streams,
+              SUM(CASE WHEN type = 'streaming' AND chat_message_count IS NULL AND actual_start_time IS NOT NULL
+                       THEN 1 ELSE 0 END) AS chat_missing,
               SUM(COALESCE(view_count, 0)) AS views
          FROM video_effective
         WHERE availability = 'public' AND type IS NOT NULL
@@ -146,6 +178,18 @@ function emptyResponse(): MonthsResponse {
     months: [],
     channels: [],
     total: Object.fromEntries(SERIES.map((name) => [name, [] as number[]])) as Total,
+  };
+}
+
+/** The same series with a hole in place of a sum of chat none of which was read. */
+function withoutUnreadChat<T extends Record<SeriesName, (number | null)[]>>(series: T): T {
+  const unread = series.chatMissing.map((missing, index) => (missing ?? 0) > 0 && series.chatStreams[index] === 0);
+
+  return {
+    ...series,
+    ...Object.fromEntries(
+      CHAT_SUMS.map((name) => [name, series[name].map((value, index) => (unread[index] ? null : value))]),
+    ),
   };
 }
 
@@ -190,17 +234,17 @@ export async function monthsSeries(env: Env, now: Date = new Date()): Promise<Mo
       ]),
     ) as Record<SeriesName, (number | null)[]>;
 
-    return { channelId: channel.channel_id, ...series };
+    return { channelId: channel.channel_id, ...withoutUnreadChat(series) };
   }) satisfies ChannelSeries[];
 
   const total = Object.fromEntries(
     SERIES.map((name) => [
       name,
-      // A null here means "not yet a member", so it counts as nothing rather
-      // than as a hole in the sum.
+      // A null here means "not yet a member", or chat that was not read, and
+      // counts as nothing rather than as a hole in the sum.
       months.map((_, index) => channelSeries.reduce((sum, channel) => sum + (channel[name][index] ?? 0), 0)),
     ]),
   ) as Total;
 
-  return { fetchedAt, months, channels: channelSeries, total };
+  return { fetchedAt, months, channels: channelSeries, total: withoutUnreadChat(total) };
 }

@@ -17,3 +17,12 @@ export function formatCount(value: number | null | undefined, decimals = 0): str
 
   return decimals > 0 ? NUMBER_1.format(value) : NUMBER.format(Math.round(value));
 }
+
+/**
+ * What a sum of chat says of the streams it leaves out: their chat has not been
+ * read, which is not the same as nobody having written in it (#342). Null where
+ * it leaves out none.
+ */
+export function unreadLabel(streams: number | null | undefined): string | null {
+  return streams === null || streams === undefined || streams === 0 ? null : `未取得 ${formatCount(streams)} 本`;
+}

@@ -7,6 +7,7 @@ import {
   cumulativeOf,
   distributionOf,
   gaugeChange,
+  gaugeMissing,
   gaugeSeries,
   gaugeValue,
   highlightParts,
@@ -187,6 +188,28 @@ describe('windowTotals and the gauges', () => {
 
     expect(totals).toMatchObject({ count: 3, streamCount: 1, durationSeconds: 3600 });
     expect(gaugeValue('duration', totals)).toEqual(3600);
+  });
+
+  // #342: a stream whose chat was not read is counted, and is no part of a sum.
+  test('counts the streams that have begun and whose chat was not read', () => {
+    const at = { publishedAt: '2026-09-01T03:00:00Z' };
+    const unread = { ...at, chatMessageCount: null, chatUniqueUserCount: null };
+    const totals = windowTotals(
+      [
+        row({ ...at, chatMessageCount: 300 }),
+        row({ ...at, chatMessageCount: 0 }),
+        row(unread),
+        row({ ...unread, actualStartTime: null, actualEndTime: null }),
+        row({ ...unread, type: 'video' }),
+      ],
+      Date.parse('2026-09-01T00:00:00Z'),
+      Date.parse('2026-09-02T00:00:00Z'),
+    );
+
+    expect(totals).toMatchObject({ chatMessages: 300, chatRated: 2, chatMissing: 1 });
+    expect(gaugeValue('chatPerStream', totals)).toEqual(150);
+    expect(gaugeMissing('chatPerStream', totals)).toEqual(1);
+    expect(gaugeMissing('count', totals)).toEqual(0);
   });
 
   // A month of videos and no streams is a month of no streaming, which the
@@ -419,6 +442,8 @@ describe('a month with one of its three counts missing', () => {
       streamSeconds: [3600, 3600, 3600],
       chatMessages: [10, 10, 10],
       chatUniqueUsers: [5, 5, 5],
+      chatStreams: [4, 4, 4],
+      chatMissing: [0, 0, 0],
       views: [100, 100, 100],
       subscribers: [null, null, null],
       ...over,
@@ -429,6 +454,14 @@ describe('a month with one of its three counts missing', () => {
   test('leaves the month out of the count rather than reading the hole as zero', () => {
     expect(monthlySeries(months(), 'streams')).toEqual([7, null, 7]);
     expect(gaugeSeries(months(), 'count')).toEqual([7, null, 7]);
+  });
+
+  test('divides the chat by the streams it was read of', () => {
+    expect(gaugeSeries(months({ chatMessages: [10, null, 0], chatStreams: [2, 0, 1] }), 'chatPerStream')).toEqual([
+      5,
+      null,
+      0,
+    ]);
   });
 
   test('counts a month where all three are known', () => {

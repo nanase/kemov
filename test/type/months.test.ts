@@ -21,6 +21,8 @@ const MONTHS = {
       streamSeconds: [null, 7200, 3600],
       chatMessages: [null, 500, 120],
       chatUniqueUsers: [null, 90, 40],
+      chatStreams: [null, 3, 1],
+      chatMissing: [null, 1, 1],
       views: [null, 12000, 3000],
     },
   ],
@@ -31,6 +33,8 @@ const MONTHS = {
     streamSeconds: [0, 7200, 3600],
     chatMessages: [0, 500, 120],
     chatUniqueUsers: [0, 90, 40],
+    chatStreams: [0, 3, 1],
+    chatMissing: [0, 1, 1],
     views: [0, 12000, 3000],
   },
 };
@@ -60,6 +64,16 @@ describe('readMonthsSeries', () => {
     expect(() => readMonthsSeries(body)).toThrow(ShapeError);
   });
 
+  // A month none of whose chat was read has no sum of it (#342).
+  test('takes a hole in the total of the chat', () => {
+    const body = {
+      ...MONTHS,
+      total: { ...MONTHS.total, chatMessages: [0, null, 120], chatUniqueUsers: [0, null, 40] },
+    };
+
+    expect(readMonthsSeries(body).total.chatMessages).toEqual([0, null, 120]);
+  });
+
   test('refuses a body missing a series', () => {
     const { views, ...rest } = MONTHS.channels[0]!;
 
@@ -79,6 +93,8 @@ describe('readMonthsSeries', () => {
         streamSeconds: [],
         chatMessages: [],
         chatUniqueUsers: [],
+        chatStreams: [],
+        chatMissing: [],
         views: [],
       },
     };

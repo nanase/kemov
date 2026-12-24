@@ -217,6 +217,7 @@ const seriesItems = SERIES.map((s) => ({
       <MonthChart
         v-else
         :values="subject.months[series]"
+        :unread="series === 'chat' ? subject.chat.missing : undefined"
         :months="months"
         :series="chosenSeries"
         :faces="faces"

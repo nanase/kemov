@@ -339,6 +339,8 @@ export interface WindowTotals {
   durationRated: number;
   chatMessages: number;
   chatRated: number;
+  /** Streams that have begun and whose chat has not been read: what the two sums of chat leave out (#342). */
+  chatMissing: number;
   chatUsers: number;
 }
 
@@ -351,6 +353,7 @@ export function windowTotals(rows: readonly VideoTableRow[], from: number, to: n
     durationRated: 0,
     chatMessages: 0,
     chatRated: 0,
+    chatMissing: 0,
     chatUsers: 0,
   };
 
@@ -377,6 +380,11 @@ export function windowTotals(rows: readonly VideoTableRow[], from: number, to: n
       totals.chatMessages += row.chatMessageCount;
       totals.chatRated += 1;
       totals.chatUsers += row.chatUniqueUserCount ?? 0;
+    }
+
+    // One that has yet to begin has no chat to read.
+    if (row.type === 'streaming' && row.chatMessageCount === null && row.actualStartTime !== null) {
+      totals.chatMissing += 1;
     }
   });
 
@@ -421,6 +429,13 @@ export function gaugeValue(id: GaugeId, totals: WindowTotals): number | null {
     case 'chatPerStream':
       return totals.chatRated > 0 ? totals.chatMessages / totals.chatRated : null;
   }
+}
+
+const CHAT_GAUGES: ReadonlySet<GaugeId> = new Set(['chat', 'chatUsers', 'chatPerStream']);
+
+/** How many of a window's streams are left out of a gauge's reading of it. */
+export function gaugeMissing(id: GaugeId, totals: WindowTotals): number {
+  return CHAT_GAUGES.has(id) ? totals.chatMissing : 0;
 }
 
 /**
@@ -473,7 +488,8 @@ export function gaugeSeries(months: ChannelMonths, id: GaugeId): (number | null)
     case 'chatUsers':
       return months.chatUniqueUsers;
     case 'chatPerStream':
-      return per(months.chatMessages, months.streams);
+      // Not by every stream: one whose chat was not read is in no sum of it.
+      return per(months.chatMessages, months.chatStreams);
   }
 }
 

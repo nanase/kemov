@@ -33,6 +33,7 @@ const {
   values,
   label,
   write,
+  remark = undefined,
   tick = undefined,
   faces = undefined,
   dark,
@@ -48,6 +49,8 @@ const {
   label: string;
   /** A value in words, with its unit. Null for a month with no reading. */
   write: (value: number | null) => string;
+  /** What the note says of a month under its value, where there is anything to. */
+  remark?: (index: number) => string | null;
   /** A value on the scale, without its unit. */
   tick?: (value: number) => string;
   /** Who made their debut in which month, by its place on the axis. */
@@ -172,13 +175,15 @@ const note = computed(() => {
 
   const [year, month] = months[index].split('-');
   const value = values[index] ?? null;
+  const more = remark?.(index) ?? undefined;
 
   return {
     x: middle(index),
     // Beside the bar, and never above the chart.
-    y: Math.max(48, value === null ? box.value.bottom - 8 : level(value)),
+    y: Math.max(more === undefined ? 48 : 63, value === null ? box.value.bottom - 8 : level(value)),
     lead: `${year}年${Number(month)}月`,
     value: write(value),
+    more,
   };
 });
 
@@ -314,7 +319,7 @@ watch(
           @keydown.right.prevent="move(index + 1)"
         ></button>
       </div>
-      <ChartNote v-if="note" :x="note.x" :y="note.y" :width :lead="note.lead" :value="note.value" />
+      <ChartNote v-if="note" :x="note.x" :y="note.y" :width :lead="note.lead" :value="note.value" :more="note.more" />
     </template>
   </div>
 </template>

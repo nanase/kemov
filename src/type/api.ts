@@ -343,7 +343,9 @@ export function readLiveList(body: unknown): LiveList {
  *
  * Every array has one entry per month in `months`, in the same order. A null
  * is not a zero: in a member's own series it means the month is before their
- * debut.
+ * debut, and in the two of chat also that none of the month's chat was read
+ * (#342). `chatStreams` is how many streams those two are of, and
+ * `chatMissing` how many have begun without their chat having been read.
  *
  * There is no subscriber series. `channel_snapshot` keeps 30 days only, so
  * the page draws subscribers from the published milestones instead (#225).
@@ -355,6 +357,8 @@ export const MONTH_SERIES = [
   'streamSeconds',
   'chatMessages',
   'chatUniqueUsers',
+  'chatStreams',
+  'chatMissing',
   'views',
 ] as const;
 
@@ -362,8 +366,13 @@ export type MonthSeriesName = (typeof MONTH_SERIES)[number];
 
 export type ChannelMonths = { channelId: string } & Record<MonthSeriesName, (number | null)[]>;
 
+/** The series of the sum that can have a hole in them. */
+const CHAT_SUMS = ['chatMessages', 'chatUniqueUsers'] as const satisfies readonly MonthSeriesName[];
+
+type ChatSum = (typeof CHAT_SUMS)[number];
+
 /** The same series for every member at once. */
-export type MonthTotals = Record<MonthSeriesName, number[]>;
+export type MonthTotals = Record<Exclude<MonthSeriesName, ChatSum>, number[]> & Record<ChatSum, (number | null)[]>;
 
 export interface MonthsSeries {
   /** The newest reading behind these numbers, or null when there is none yet. */
@@ -398,7 +407,12 @@ function readChannelMonths(value: unknown, path: string): ChannelMonths {
 
 function readMonthTotals(value: unknown, path: string): MonthTotals {
   return Object.fromEntries(
-    MONTH_SERIES.map((name) => [name, readEach(field(value, name, path), `${path}.${name}`, readCount)]),
+    MONTH_SERIES.map((name) => [
+      name,
+      (CHAT_SUMS as readonly MonthSeriesName[]).includes(name)
+        ? readCounts(value, path, name)
+        : readEach(field(value, name, path), `${path}.${name}`, readCount),
+    ]),
   ) as MonthTotals;
 }
 

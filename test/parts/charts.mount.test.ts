@@ -2,8 +2,9 @@ import { mount } from '@vue/test-utils';
 import { ref } from 'vue';
 
 import HourHeatmap from '@/members/parts/HourHeatmap.vue';
+import GaugePanel from '@/members/parts/GaugePanel.vue';
 import MonthPanel from '@/members/parts/MonthPanel.vue';
-import type { MemberStream } from '@/members/model';
+import type { MemberStream, WindowTotals } from '@/members/model';
 import MonthBars from '@/parts/MonthBars.vue';
 import MonthChart from '@/stats/parts/MonthChart.vue';
 import type { ChannelMonths } from '@/type/api';
@@ -145,6 +146,28 @@ describe('the record chart of the statistics page', () => {
     expect(table).toContain('12 本');
   });
 
+  test('says how many streams a month leaves out, in the readout and in the table', () => {
+    const chart = mount(MonthChart, {
+      props: {
+        months: MONTHS,
+        values: [3, null, 0, 12],
+        unread: [0, 4, 0, 1],
+        series: { id: 'chat', label: 'チャット数', unit: '件' } as never,
+        faces: new Map(),
+        subject: 'a',
+        dark: false,
+      },
+    });
+
+    expect(chart.find('.readout').text()).toMatch(/12 件（未取得 1 本）$/);
+    expect(chart.findAll('table td').map((cell) => cell.text())).toEqual([
+      '3 件',
+      '記録なし、未取得 4 本',
+      '0 件',
+      '12 件、未取得 1 本',
+    ]);
+  });
+
   test('names the faces over the chart in the table, except one member on their own', () => {
     const rows = (faces: Parameters<typeof mountChart>[0]) => mountChart(faces).findAll('table td');
 
@@ -163,6 +186,8 @@ describe('the monthly panel of the member page', () => {
     streamSeconds: [0, 3600, null, 0, 7200, 0],
     chatMessages: [0, 5, null, 0, 6, 0],
     chatUniqueUsers: [0, 5, null, 0, 6, 0],
+    chatStreams: [0, 3, 0, 0, 10, 0],
+    chatMissing: [0, 0, 4, 0, 2, 0],
     views: [0, 5, null, 0, 6, 0],
   } as unknown as ChannelMonths;
   const mountPanel = () =>
@@ -197,6 +222,29 @@ describe('the monthly panel of the member page', () => {
       '2026-02 12',
     ]);
     expect(buttons.filter((button) => button.attributes('tabindex') === '0')).toHaveLength(1);
+    panel.unmount();
+  });
+
+  // #342: what a sum of chat leaves out is said wherever the sum is.
+  test('says how many streams a month of chat leaves out', async () => {
+    const panel = mountPanel();
+    const names = () => panel.findAll('.months button').map((button) => button.attributes('aria-label'));
+
+    expect(panel.find('.mv-read').text()).toContain('チャット 6（未取得 2 本）');
+    expect(names()[3]).toBe('2026-02 12');
+
+    await panel.setProps({ series: 'chat' });
+    expect(names()).toEqual([
+      '2025-11 5',
+      '2025-12 記録がありません、未取得 4 本',
+      '2026-01 0',
+      '2026-02 6、未取得 2 本',
+    ]);
+
+    await pointAt(panel.findComponent(MonthBars) as never, 0.95);
+    expect(panel.find('.chart-note').text()).toContain('未取得 2 本');
+    await pointAt(panel.findComponent(MonthBars) as never, 0.1);
+    expect(panel.find('.chart-note').text()).not.toContain('未取得');
     panel.unmount();
   });
 
@@ -286,5 +334,55 @@ describe('the hours of the member page', () => {
     await panel.setProps({ step: 30 });
     expect(panel.find('.mv-read').text()).toContain('月曜 22:00–22:30');
     expect(panel.find('.chart-note').exists()).toBe(false);
+  });
+});
+
+describe('the ninety days of the member page', () => {
+  const totals = (over: Partial<WindowTotals> = {}): WindowTotals => ({
+    count: 4,
+    streamCount: 4,
+    durationSeconds: 3600,
+    durationRated: 4,
+    chatMessages: 400,
+    chatRated: 4,
+    chatMissing: 0,
+    chatUsers: 40,
+    ...over,
+  });
+  const changes = (current: WindowTotals, previous: WindowTotals) => {
+    const panel = mount(GaugePanel, {
+      props: {
+        current,
+        previous,
+        months: null,
+        active: { from: 0, to: 0 },
+        span: { from: 0, to: 0 },
+        window: '',
+        missing: false,
+      },
+    });
+
+    return panel.findAll('.gauge').map((gauge) => `${gauge.find('.value').text()} ${gauge.find('.change').text()}`);
+  };
+
+  test('compares the two windows where every chat was read', () => {
+    expect(changes(totals({ chatMessages: 200 }), totals())[3]).toBe('200 ▼ −50%');
+  });
+
+  // #342: a sum of some of the streams against one of all of them reads as a fall.
+  test('says what is missing instead of a change, and only of the chat', () => {
+    const drawn = changes(totals({ chatMessages: 200, chatRated: 2, chatMissing: 2 }), totals());
+
+    expect(drawn[0]).toContain('±0%');
+    expect(drawn[3]).toBe('200 未取得 2 本');
+    expect(drawn[4]).toContain('未取得 2 本');
+    expect(drawn[5]).toBe('100.0 未取得 2 本');
+  });
+
+  test('has no value where none was read, and no change against days with some missing', () => {
+    const none = totals({ chatMessages: 0, chatUsers: 0, chatRated: 0, chatMissing: 4 });
+
+    expect(changes(none, totals())[3]).toBe('— 未取得 4 本');
+    expect(changes(totals(), totals({ chatMissing: 1 }))[3]).toBe('400 —');
   });
 });

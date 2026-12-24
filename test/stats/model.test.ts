@@ -63,6 +63,8 @@ const months = (id: string, over: Partial<Record<string, (number | null)[]>> = {
   streamSeconds: [null, 7200, 10_800],
   chatMessages: [null, 100, 200],
   chatUniqueUsers: [null, 10, 20],
+  chatStreams: [null, 2, 3],
+  chatMissing: [null, 0, 0],
   views: [null, 1000, 2000],
   ...over,
 });
@@ -74,6 +76,8 @@ const TOTAL: MonthTotals = {
   streamSeconds: [0, 14_400, 21_600],
   chatMessages: [0, 200, 400],
   chatUniqueUsers: [0, 20, 40],
+  chatStreams: [0, 4, 6],
+  chatMissing: [0, 0, 0],
   views: [0, 2000, 4000],
 };
 
@@ -149,6 +153,24 @@ describe('totalOf', () => {
     const total = totalOf([subjects()[0]!], source(), false);
 
     expect(total.months.streams).toEqual([null, 3, 3]);
+  });
+
+  // #342: chat nobody read is not chat nobody wrote.
+  test('leaves a hole where no chat was read, also when it adds the members up itself', () => {
+    const src = source({
+      months: [
+        months('UCa', { chatMessages: [0, 0, 200], chatStreams: [0, 0, 3], chatMissing: [0, 0, 0] }),
+        months('UCb', { chatMessages: [0, null, 100], chatStreams: [0, 0, 1], chatMissing: [0, 2, 1] }),
+      ],
+    });
+    const total = totalOf(
+      src.channels.map((c) => subjectOf(c, src)),
+      src,
+      false,
+    );
+
+    expect(total.months.chat).toEqual([0, null, 300]);
+    expect(total.chat).toEqual({ streams: [0, 0, 4], missing: [0, 2, 1] });
   });
 
   // Each member's milestones fall on their own dates: a sum of them would be

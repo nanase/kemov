@@ -6,7 +6,7 @@ import MonthBars from '@/parts/MonthBars.vue';
 import SegmentGroup from '@/parts/SegmentGroup.vue';
 import { memberAccent, memberColor } from '@/lib/memberColor';
 import { drawStatus, MILESTONE_HEADING, type MilestoneStatus } from '@/lib/milestones';
-import { DASH, formatCount } from '@/lib/numberFormat';
+import { DASH, formatCount, unreadLabel } from '@/lib/numberFormat';
 import type { MonthRange } from '@/lib/plot';
 
 import { formatLength } from '../draw';
@@ -106,12 +106,13 @@ const readout = computed(() => {
   // month rather than as a gap in the record.
   const total = streams === null || videos === null || shorts === null ? null : streams + videos + shorts;
   const part = (value: number | null) => (value === null ? DASH : formatCount(value));
+  const unread = unreadLabel(row.chatMissing[index]);
 
   return {
     month: months[index] ?? '',
     total: `${total === null ? DASH : formatCount(total)} 本（配信 ${part(streams)} ・ 動画 ${part(videos)} ・ ショート ${part(shorts)}）`,
     duration: formatLength(row.streamSeconds[index] ?? null),
-    chat: formatCount(row.chatMessages[index] ?? null),
+    chat: `${formatCount(row.chatMessages[index] ?? null)}${unread === null ? '' : `（${unread}）`}`,
     chatUsers: formatCount(row.chatUniqueUsers[index] ?? null),
     views: formatCount(row.views[index] ?? null),
   };
@@ -129,12 +130,19 @@ function write(value: number | null): string {
   return series === 'streams' ? `${formatCount(value)} 本` : formatCount(value);
 }
 
+/** What the chat of a month drawn leaves out, on the tabs that draw it (#342). */
+function remark(index: number): string | null {
+  return series === 'chat' || series === 'chatUsers' ? unreadLabel(row?.chatMissing[active.from + index]) : null;
+}
+
 function describe(index: number): string {
   const value = values.value[index] ?? null;
   const written =
     value === null ? '記録がありません' : series === 'hours' ? formatLength(value * 3600) : formatCount(value);
 
-  return `${drawn.value[index]} ${written}`;
+  const unread = remark(index);
+
+  return `${drawn.value[index]} ${written}${unread === null ? '' : `、${unread}`}`;
 }
 
 // The chart is not on the page to say so itself while the milestones are.
@@ -201,6 +209,7 @@ watch([() => row, () => active.from, () => active.to], () => {
           :values
           label="月ごとの推移"
           :write
+          :remark
           :tick
           :dark
           pickable

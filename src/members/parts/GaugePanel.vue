@@ -2,12 +2,12 @@
 import { computed } from 'vue';
 
 import SparkBars from '@/parts/SparkBars.vue';
-import { formatCount } from '@/lib/numberFormat';
+import { DASH, formatCount, unreadLabel } from '@/lib/numberFormat';
 
 import type { MonthRange } from '@/lib/plot';
 
 import { formatLength, formatRate } from '../draw';
-import { GAUGES, gaugeChange, gaugeSeries, gaugeValue, type WindowTotals } from '../model';
+import { GAUGES, gaugeChange, gaugeMissing, gaugeSeries, gaugeValue, type GaugeId, type WindowTotals } from '../model';
 import type { ChannelMonths } from '@/type/api';
 
 /**
@@ -18,6 +18,9 @@ import type { ChannelMonths } from '@/type/api';
  * marked, and what the previous ninety days actually were - so that no measure looks more
  * important than another. The comparison is never coloured: streaming less
  * this quarter is not a failure, and green and red would say it was (#136).
+ *
+ * A measure of chat some streams are missing from is not compared at all: a sum
+ * of part of them against a sum of all of them would read as a fall (#342).
  */
 const { current, previous, months, active, span, window, missing } = defineProps<{
   current: WindowTotals;
@@ -34,7 +37,20 @@ const { current, previous, months, active, span, window, missing } = defineProps
   missing: boolean;
 }>();
 
-function write(id: (typeof GAUGES)[number]['id'], kind: string, value: number | null): string {
+function change(id: GaugeId, value: number | null): string {
+  const unread = unreadLabel(gaugeMissing(id, current));
+
+  if (unread !== null) return unread;
+  if (gaugeMissing(id, previous) > 0) return DASH;
+
+  const percent = gaugeChange(value, gaugeValue(id, previous));
+
+  if (percent === null) return DASH;
+
+  return percent === 0 ? '±0%' : `${percent > 0 ? '▲ +' : '▼ −'}${Math.abs(percent)}%`;
+}
+
+function write(id: GaugeId, kind: string, value: number | null): string {
   if (value === null) return '—';
   if (kind === 'duration') return formatLength(value);
   if (kind === 'rate') return formatRate(value);
@@ -45,14 +61,13 @@ function write(id: (typeof GAUGES)[number]['id'], kind: string, value: number | 
 const gauges = computed(() =>
   GAUGES.map((gauge) => {
     const value = gaugeValue(gauge.id, current);
-    const change = gaugeChange(value, gaugeValue(gauge.id, previous));
 
     return {
       id: gauge.id,
       label: gauge.label,
       unit: gauge.unit,
       value: write(gauge.id, gauge.kind, value),
-      change: change === null ? '—' : change === 0 ? '±0%' : `${change > 0 ? '▲ +' : '▼ −'}${Math.abs(change)}%`,
+      change: change(gauge.id, value),
       series: months === null ? [] : gaugeSeries(months, gauge.id).slice(active.from, active.to),
       previous: write(gauge.id, gauge.kind, gaugeValue(gauge.id, previous)),
     };
