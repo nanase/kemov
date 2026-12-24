@@ -115,6 +115,8 @@ export function hasDelta(metric: MetricId): boolean {
   return metric !== 'chatCount';
 }
 
+export type ChatReadings = Record<'streams' | 'missing', (number | null)[]>;
+
 /**
  * A member, or the sum of them, as the page reads it.
  *
@@ -135,6 +137,8 @@ export interface Subject {
   chatTotal: number | null;
   deltas: Record<PeriodId, Record<CountName, Delta>>;
   months: Record<MonthSeriesId, (number | null)[]>;
+  /** For each month, how many streams its chat was read of and how many it was not (#342). */
+  chat: ChatReadings;
   /** Oldest first. Always empty on the sum: announced counts are never added up. */
   milestones: readonly SubscriberMilestone[];
   spans: readonly number[];
@@ -228,6 +232,7 @@ export function subjectOf(channel: Channel, source: SubjectSource): Subject {
     chatTotal: sumCounts(months.chat),
     deltas: { perHour: channel.perHour, perDay: channel.perDay, per30Days: channel.per30Days },
     months,
+    chat: { streams: row?.chatStreams ?? EMPTY_MONTHS(length), missing: row?.chatMissing ?? EMPTY_MONTHS(length) },
     milestones: source.milestones.get(channel.channelId) ?? [],
     spans: source.spans.get(channel.channelId) ?? [],
   };
@@ -245,8 +250,12 @@ export function subjectOf(channel: Channel, source: SubjectSource): Subject {
  */
 export function totalOf(subjects: readonly Subject[], source: SubjectSource, everyMember: boolean): Subject {
   const length = source.total.streams.length;
-  const series = (id: MonthSeriesId): (number | null)[] =>
-    Array.from({ length }, (_, i) => sumCounts(subjects.map((s) => s.months[id][i] ?? null)));
+  const sum = (of: (subject: Subject) => readonly (number | null)[]): (number | null)[] =>
+    Array.from({ length }, (_, i) => sumCounts(subjects.map((s) => of(s)[i] ?? null)));
+  const series = (id: MonthSeriesId) => sum((s) => s.months[id]);
+  const chat: ChatReadings = everyMember
+    ? { streams: source.total.chatStreams, missing: source.total.chatMissing }
+    : { streams: sum((s) => s.chat.streams), missing: sum((s) => s.chat.missing) };
 
   const months: Record<MonthSeriesId, (number | null)[]> = everyMember
     ? monthsOf({
@@ -259,7 +268,9 @@ export function totalOf(subjects: readonly Subject[], source: SubjectSource, eve
     : {
         streams: series('streams'),
         hours: series('hours'),
-        chat: series('chat'),
+        // A member with nothing published is a zero that is not the zero of
+        // another whose chat was not read, as the API's own sum has it.
+        chat: series('chat').map((value, i) => (chat.streams[i] === 0 && (chat.missing[i] ?? 0) > 0 ? null : value)),
         views: series('views'),
       };
 
@@ -285,6 +296,7 @@ export function totalOf(subjects: readonly Subject[], source: SubjectSource, eve
       per30Days: deltasOf(subjects, 'per30Days'),
     },
     months,
+    chat,
     milestones: [],
     spans: subjects.flatMap((s) => [...s.spans]),
     members: [...subjects],

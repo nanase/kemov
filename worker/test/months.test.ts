@@ -36,12 +36,14 @@ async function insertVideo(
     viewCount?: number | null;
     chatMessageCount?: number | null;
     chatUniqueUserCount?: number | null;
+    actualStartTime?: string | null;
   } = {},
 ): Promise<void> {
   await env.DB.prepare(
     `INSERT INTO video (video_id, channel_id, title, published_at, availability, live_broadcast_content,
-                        type, duration_seconds, view_count, chat_message_count, chat_unique_user_count, fetched_at)
-     VALUES (?1, ?2, ?1, ?3, ?4, 'none', ?5, ?6, ?7, ?8, ?9, ?10)`,
+                        type, duration_seconds, view_count, chat_message_count, chat_unique_user_count, fetched_at,
+                        actual_start_time)
+     VALUES (?1, ?2, ?1, ?3, ?4, 'none', ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
   )
     .bind(
       videoId,
@@ -54,6 +56,7 @@ async function insertVideo(
       overrides.chatMessageCount ?? null,
       overrides.chatUniqueUserCount ?? null,
       '2026-09-07T00:00:00Z',
+      overrides.actualStartTime ?? null,
     )
     .run();
 }
@@ -151,7 +154,7 @@ describe('monthsSeries', () => {
     expect(channel.streams).toEqual([1, 0, 0]);
   });
 
-  test('counts each of the seven series correctly', async () => {
+  test('counts each of the series correctly', async () => {
     await insertChannel('UCaaa', '2026-09-01');
     await insertVideo('stream', 'UCaaa', {
       type: 'streaming',
@@ -183,6 +186,103 @@ describe('monthsSeries', () => {
     expect(channel.chatMessages?.[month]).toEqual(50);
     expect(channel.chatUniqueUsers?.[month]).toEqual(10);
     expect(channel.views?.[month]).toEqual(600);
+  });
+
+  describe('with chat that has not been read', () => {
+    const START = '2026-09-02T12:00:00Z';
+    const chatOf = (series: Record<string, (number | null)[]>, month: number) => ({
+      messages: series.chatMessages?.[month],
+      users: series.chatUniqueUsers?.[month],
+      streams: series.chatStreams?.[month],
+      missing: series.chatMissing?.[month],
+    });
+    const read = async () => {
+      const result = await monthsSeries(env, now);
+      const month = result.months.indexOf('2026-09');
+
+      return {
+        channels: result.channels.map((channel) => chatOf(channel as never, month)),
+        total: chatOf(result.total as never, month),
+      };
+    };
+
+    test('sums what was read and counts the streams that were not', async () => {
+      await insertChannel('UCaaa', '2026-09-01');
+      await insertVideo('read', 'UCaaa', {
+        publishedAt: START,
+        actualStartTime: START,
+        chatMessageCount: 50,
+        chatUniqueUserCount: 10,
+      });
+      await insertVideo('unread', 'UCaaa', { publishedAt: START, actualStartTime: START });
+
+      const expected = { messages: 50, users: 10, streams: 1, missing: 1 };
+
+      expect(await read()).toEqual({ channels: [expected], total: expected });
+    });
+
+    test('is null, not zero, in a month none was read in', async () => {
+      await insertChannel('UCaaa', '2026-09-01');
+      await insertVideo('unread', 'UCaaa', { publishedAt: START, actualStartTime: START });
+
+      const expected = { messages: null, users: null, streams: 0, missing: 1 };
+
+      expect(await read()).toEqual({ channels: [expected], total: expected });
+    });
+
+    test('stays zero where the chat was read and had nothing in it', async () => {
+      await insertChannel('UCaaa', '2026-09-01');
+      await insertVideo('quiet', 'UCaaa', {
+        publishedAt: START,
+        actualStartTime: START,
+        chatMessageCount: 0,
+        chatUniqueUserCount: 0,
+      });
+      await insertVideo('unread', 'UCaaa', { publishedAt: START, actualStartTime: START });
+
+      expect((await read()).channels).toEqual([{ messages: 0, users: 0, streams: 1, missing: 1 }]);
+    });
+
+    test('counts neither a stream that has yet to begin nor a video', async () => {
+      await insertChannel('UCaaa', '2026-09-01');
+      await insertVideo('scheduled', 'UCaaa', { publishedAt: START });
+      await insertVideo('video', 'UCaaa', { publishedAt: START, actualStartTime: START, type: 'video' });
+
+      expect((await read()).channels).toEqual([{ messages: 0, users: 0, streams: 0, missing: 0 }]);
+    });
+
+    // An override leaves the chat that was read on the row.
+    test('leaves the chat of a stream overridden to a video out of the sums as well', async () => {
+      await insertChannel('UCaaa', '2026-09-01');
+      await insertVideo('stream', 'UCaaa', {
+        publishedAt: START,
+        actualStartTime: START,
+        chatMessageCount: 100,
+        chatUniqueUserCount: 10,
+      });
+      await insertVideo('overridden', 'UCaaa', {
+        publishedAt: START,
+        actualStartTime: START,
+        chatMessageCount: 50,
+        chatUniqueUserCount: 5,
+      });
+      await insertOverride('overridden', { type: 'video' });
+
+      expect((await read()).channels).toEqual([{ messages: 100, users: 10, streams: 1, missing: 0 }]);
+    });
+
+    // The sum of a member with nothing published and one with nothing read is
+    // not the first one's zero.
+    test('leaves the total null while no member has any that was read', async () => {
+      await insertChannel('UCaaa', '2026-09-01');
+      await insertChannel('UCbbb', '2026-09-01');
+      await insertVideo('unread', 'UCbbb', { publishedAt: START, actualStartTime: START });
+
+      const { channels, total } = await read();
+
+      expect(channels.map(({ messages }) => messages)).toEqual([0, null]);
+      expect(total).toEqual({ messages: null, users: null, streams: 0, missing: 1 });
+    });
   });
 
   test('a type override moves a video from one series to another', async () => {
@@ -287,6 +387,8 @@ describe('monthsSeries', () => {
         streamSeconds: [],
         chatMessages: [],
         chatUniqueUsers: [],
+        chatStreams: [],
+        chatMissing: [],
         views: [],
       },
     });

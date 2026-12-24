@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
-import { DASH, formatCount } from '@/lib/numberFormat';
+import { DASH, formatCount, unreadLabel } from '@/lib/numberFormat';
 import MonthBars, { type MonthFace } from '@/parts/MonthBars.vue';
 import { monthLabel } from '../draw';
 import type { SeriesDef } from '../model';
@@ -13,8 +13,18 @@ import type { SeriesDef } from '../model';
  * read before anything is pointed at. Each of the others is in the note the
  * pointer brings up.
  */
-const { values, months, series, faces, subject, dark } = defineProps<{
+const {
+  values,
+  unread = undefined,
+  months,
+  series,
+  faces,
+  subject,
+  dark,
+} = defineProps<{
   values: readonly (number | null)[];
+  /** How many of each month's streams its value leaves out, where there are any it can (#342). */
+  unread?: readonly (number | null)[];
   months: readonly string[];
   series: SeriesDef;
   /** Who made their debut in which month, by its place on the axis. */
@@ -27,12 +37,14 @@ const { values, months, series, faces, subject, dark } = defineProps<{
 const tick = (value: number) => formatCount(value, series.decimals ?? 0);
 const write = (value: number | null) => (value === null ? '記録なし' : `${tick(value)} ${series.unit}`);
 
+const remark = (index: number) => unreadLabel(unread?.[index]);
+
 /** The last month that has a value. */
 const readout = computed(() => {
   const at = values.reduce<number>((last, value, index) => (value === null ? last : index), -1);
   const value = values[at] ?? null;
 
-  return value === null ? null : { month: monthLabel(months[at] ?? ''), value: tick(value) };
+  return value === null ? null : { month: monthLabel(months[at] ?? ''), value: tick(value), unread: remark(at) };
 });
 
 /**
@@ -59,7 +71,12 @@ const table = computed(() =>
     const names = several.value ? (faces.get(index) ?? []).map(({ name }) => name) : [];
     const debut = names.length === 0 ? '' : `、${names.join('・')}のデビュー`;
 
-    return { month: monthLabel(month), value: `${write(values[index] ?? null)}${debut}` };
+    const left = remark(index);
+
+    return {
+      month: monthLabel(month),
+      value: `${write(values[index] ?? null)}${left === null ? '' : `、${left}`}${debut}`,
+    };
   }),
 );
 </script>
@@ -68,7 +85,8 @@ const table = computed(() =>
   <div class="month-chart">
     <p class="readout n">
       <template v-if="readout"
-        >{{ readout.month }} <b>{{ readout.value }}</b> {{ series.unit }}</template
+        >{{ readout.month }} <b>{{ readout.value }}</b> {{ series.unit
+        }}<template v-if="readout.unread">（{{ readout.unread }}）</template></template
       >
       <template v-else>{{ DASH }}</template>
     </p>
@@ -78,6 +96,7 @@ const table = computed(() =>
       :values
       :label="`${series.label}の月ごとの推移`"
       :write
+      :remark
       :tick="mark"
       :faces
       :dark

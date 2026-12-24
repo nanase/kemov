@@ -5,7 +5,12 @@
  * Hidden from a screen reader: every chart that uses it says the same in
  * words of its own, for all of its marks at once.
  */
-const { x, y, width } = defineProps<{
+const {
+  x,
+  y,
+  width,
+  more = undefined,
+} = defineProps<{
   /** The middle of the mark and its upper edge, in the pixels of the box the chart is in. */
   x: number;
   y: number;
@@ -13,6 +18,8 @@ const { x, y, width } = defineProps<{
   width: number;
   lead: string;
   value: string;
+  /** What there is to say of the value, under it. */
+  more?: string;
 }>();
 </script>
 
@@ -26,6 +33,7 @@ const { x, y, width } = defineProps<{
   >
     <small>{{ lead }}</small>
     <b>{{ value }}</b>
+    <small v-if="more">{{ more }}</small>
   </span>
 </template>
 
