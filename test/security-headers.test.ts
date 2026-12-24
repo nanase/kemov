@@ -114,16 +114,20 @@ describe('the security headers (public/_headers)', () => {
   });
 
   // The few hosts the pages reach, and nothing wider: the player's embed, the
-  // only frame, from the cookie-less host getEmbedURL builds.
-  test('allow the YouTube embed and no other origin', () => {
+  // only frame, from the cookie-less host getEmbedURL builds, and the script of
+  // Cloudflare Web Analytics, which reports to the site's own origin (#345).
+  test('allow the YouTube embed, the analytics script and no other origin', () => {
     const policy = directives(all?.get('content-security-policy') ?? '');
 
+    const hosts = [...policy].flatMap(([name, sources]) =>
+      // Quoted ones are keywords and hashes.
+      sources.filter((source) => !source.startsWith("'") && source !== 'data:').map((source) => `${name} ${source}`),
+    );
+
     expect(policy.get('frame-src')).toEqual(['https://www.youtube-nocookie.com']);
-
-    for (const [name, sources] of policy) {
-      if (name === 'frame-src') continue;
-
-      expect(sources.filter((source) => /^(https?:|\/\/|\*)/.test(source))).toEqual([]);
-    }
+    expect(hosts.sort()).toEqual([
+      'frame-src https://www.youtube-nocookie.com',
+      'script-src https://static.cloudflareinsights.com',
+    ]);
   });
 });

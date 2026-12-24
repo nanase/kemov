@@ -113,21 +113,25 @@ cookie があるのは、ブラウザがページを読み解く前に、`color-
 
 CSP は、ビルド結果と各ページが実際に読むものを数えて決めました。
 
-| ディレクティブ                          | 値                                 | 理由                                                                                             |
-| --------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `default-src`                           | `'self'`                           | 書いていない種類は自分のオリジンだけ                                                             |
-| `script-src`                            | `'self'` と 1 つのハッシュ         | `head.html` のインラインのスクリプトを、本文の sha256 で許す。`'unsafe-inline'` は使わない       |
-| `style-src`                             | `'self' 'unsafe-inline'`           | `head.html` とビルドした HTML にインラインの `<style>` があり、画面の部品が `style` 属性を使う   |
-| `img-src`                               | `'self' data:`                     | サムネイルとアイコンは `/api/image` の中継から読む。CSS が `data:` の SVG を背景に使う           |
-| `font-src`                              | `'self'`                           | `vite-plugin-webfont-dl` がビルド時にフォントを `dist/assets/` へ取り込むので、Google は要らない |
-| `connect-src`                           | `'self'`                           | `fetch` の先は `/api` と `/admin/api` だけ                                                       |
-| `frame-src`                             | `https://www.youtube-nocookie.com` | 曲の詳細の埋め込みプレーヤー（`getEmbedURL`）。フレームはこれだけ                                |
-| `object-src`、`base-uri`、`form-action` | `'none'`、`'self'`、`'self'`       | `default-src` に引き継がれない指定                                                               |
-| `frame-ancestors`                       | `'none'`                           | 他のページへの埋め込みを禁じる。これも `default-src` に引き継がれない                            |
+| ディレクティブ                          | 値                                                                | 理由                                                                                                                                                               |
+| --------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `default-src`                           | `'self'`                                                          | 書いていない種類は自分のオリジンだけ                                                                                                                               |
+| `script-src`                            | `'self'`、`https://static.cloudflareinsights.com`、1 つのハッシュ | アクセス計測（Cloudflare Web Analytics）のスクリプトと、`head.html` のインラインのスクリプトを許す。インラインは本文の sha256 で許し、`'unsafe-inline'` は使わない |
+| `style-src`                             | `'self' 'unsafe-inline'`                                          | `head.html` とビルドした HTML にインラインの `<style>` があり、画面の部品が `style` 属性を使う                                                                     |
+| `img-src`                               | `'self' data:`                                                    | サムネイルとアイコンは `/api/image` の中継から読む。CSS が `data:` の SVG を背景に使う                                                                             |
+| `font-src`                              | `'self'`                                                          | `vite-plugin-webfont-dl` がビルド時にフォントを `dist/assets/` へ取り込むので、Google は要らない                                                                   |
+| `connect-src`                           | `'self'`                                                          | `fetch` の先は `/api` と `/admin/api`、アクセス計測の送信先は `/cdn-cgi/rum` で、どれも自分のオリジン                                                              |
+| `frame-src`                             | `https://www.youtube-nocookie.com`                                | 曲の詳細の埋め込みプレーヤー（`getEmbedURL`）。フレームはこれだけ                                                                                                  |
+| `object-src`、`base-uri`、`form-action` | `'none'`、`'self'`、`'self'`                                      | `default-src` に引き継がれない指定                                                                                                                                 |
+| `frame-ancestors`                       | `'none'`                                                          | 他のページへの埋め込みを禁じる。これも `default-src` に引き継がれない                                                                                              |
 
 - ハッシュは、`src/shell/head.html` のインラインのスクリプトの本文から計算した値
   - スクリプトを書き換えたら、ハッシュも書き換える。`test/security-headers.test.ts` が、ページが持つインラインのスクリプトのハッシュと `public/_headers` のハッシュが過不足なく一致することを確かめる
   - モジュールのスクリプトは、vite が `dist/assets/` のファイルに出すので `'self'` で足りる
+- アクセス計測のスクリプトのタグは、このリポジトリには無い。Cloudflare がゾーンの設定に従って HTML に挿入する（#345）
+  - パスには版の文字列が付き、更新で変わるので、ホストだけを許す
+  - 中身は、Cloudflare がタグに付ける `integrity` で確かめられる
+  - 計測をやめるときは、Cloudflare の設定で挿入を止め、`script-src` からもホストを外す
 - 外部の画像やスクリプトを足すときは、まず `/api/image` のような自前の経路で済むかを考える。足すなら、その origin を該当するディレクティブへ足し、上の表も直す
 - `vite` の開発サーバーは `_headers` を読まないので、ヘッダーは付かない。`wrangler dev` で確かめる
   - `wrangler dev` は `http://localhost` なので、`https:` だけを許す `frame-src` が曲の詳細の埋め込みを塞ぐ。本番は https なので影響しない
