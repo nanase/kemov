@@ -124,6 +124,7 @@ describe('the security headers (public/_headers)', () => {
       sources.filter((source) => !source.startsWith("'") && source !== 'data:').map((source) => `${name} ${source}`),
     );
 
+    expect(policy.get('frame-src')).toEqual(['https://www.youtube-nocookie.com']);
     expect(hosts.sort()).toEqual([
       'frame-src https://www.youtube-nocookie.com',
       'script-src https://static.cloudflareinsights.com',
