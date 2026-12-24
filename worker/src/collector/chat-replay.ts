@@ -134,7 +134,8 @@ const LEASE_MINUTES = 15;
  * exactly as it does for a video that will never have one. A stream reaches
  * this job 11 to 21 minutes after it ends; believing the first answer lost 260
  * of the 300 or so that ended between 2026-09-10 and 2026-12-23, every one of
- * which had a replay when asked again (#343).
+ * which had a replay when asked again (#343). One watched on 2026-12-24 still
+ * had none 68 minutes after its end.
  *
  * Two days, because the ways of being wrong do not weigh the same: settling is
  * for good, while a stream with no replay costs one request each half hour
@@ -422,19 +423,23 @@ interface VideoRow {
   channel_id: string;
   availability: Availability;
   actual_end_time: string | null;
+  published_at: string;
 }
 
 /** Whether a stream ended recently enough that its replay may still be on its way. */
-function mayStillAppear(endedAt: string | null, now: Date): boolean {
-  // Only an ended stream is queued, so a null is one YouTube has since taken
-  // the end back from. That is not an ended stream without a replay.
-  return endedAt === null || now.getTime() - new Date(endedAt).getTime() < REPLAY_WAIT_HOURS * 3_600_000;
+function mayStillAppear(video: VideoRow, now: Date): boolean {
+  // Only an ended stream is queued, so an end that is missing was there once.
+  // Nothing says YouTube never takes one back; if it does, the publish date
+  // is what keeps the wait from having no end.
+  const from = new Date(video.actual_end_time ?? video.published_at);
+
+  return now.getTime() - from.getTime() < REPLAY_WAIT_HOURS * 3_600_000;
 }
 
 /** The channel a video belongs to, which is half of its continuation, what became of the video, and when it ended. */
 async function videoOf(db: D1Database, videoId: string): Promise<VideoRow> {
   const row = await db
-    .prepare('SELECT channel_id, availability, actual_end_time FROM video WHERE video_id = ?1')
+    .prepare('SELECT channel_id, availability, actual_end_time, published_at FROM video WHERE video_id = ?1')
     .bind(videoId)
     .first<VideoRow>();
 
@@ -763,7 +768,7 @@ async function collectOne(
           throw new Error('the replay response carried no liveChatContinuation');
         }
 
-        if (mayStillAppear(video.actual_end_time, now)) {
+        if (mayStillAppear(video, now)) {
           if (!(await waitForReplay(db, task.target_id, lease, now))) {
             console.warn(`chat-replay: ${task.target_id} was taken by another tick before it could be put off`);
             return;

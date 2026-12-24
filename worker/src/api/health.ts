@@ -2,13 +2,13 @@ import { BACKED_UP_TABLES, backupKey, dayOf, daysBetween, daysPresent, OMITTED_M
 import type { Env } from '../lib/env';
 import {
   CHAT_REPLAY_ACTIVITY_STALE_MINUTES,
-  CHAT_REPLAY_UNAVAILABLE_STALE_COUNT,
   isBackupStale,
   isRetentionStale,
   isTimestampStale,
   isVideoSweepBehind,
   JOB_SUCCESS_STALE_MINUTES,
-  RECENTLY_UNAVAILABLE_DAYS,
+  NO_REPLAY_RECENT_DAYS,
+  NO_REPLAY_STALE_COUNT,
 } from '../lib/health-thresholds';
 import { formatTimestamp } from '../lib/time';
 
@@ -104,12 +104,17 @@ interface JobHealth {
    * Targets it has settled as not there.
    *
    * Not a fault: a deleted video is an answer. A jump in it is how "the thing
-   * deciding what is unavailable has broken" first shows, and that is what
-   * the count below is for.
+   * deciding what is unavailable has broken" first shows, and for chat-replay
+   * that is what the count below is for.
    */
   unavailable: number;
-  /** How many of those were settled within `RECENTLY_UNAVAILABLE_DAYS`. */
-  recentlyUnavailable: number;
+  /**
+   * For chat-replay, the streams settled within `NO_REPLAY_RECENT_DAYS` as
+   * having no chat replay while the video itself can still be watched. A video
+   * that went away is settled the same way and says nothing about the replay
+   * being read wrongly, so it is left out. Null for the other jobs.
+   */
+  recentlyWithoutReplay: number | null;
   /** Whether this job has crossed #110's threshold and should be treated as down. */
   stale: boolean;
 }
@@ -201,8 +206,6 @@ interface TaskState {
   attempts: number | null;
   /** The earliest next_attempt_at among them. */
   due: string | null;
-  /** How many were last written within `RECENTLY_UNAVAILABLE_DAYS`. */
-  recent: number;
 }
 
 const countOf = (rows: TaskState[], kind: string, ...states: string[]) =>
@@ -270,7 +273,7 @@ const worstAttempts = (rows: TaskState[], kind: string) => rowOf(rows, kind, 'fa
  * was due is not counted against the job (#343).
  *
  * One more thing makes chat-replay stale: settling too many videos as having
- * no chat, which is `CHAT_REPLAY_UNAVAILABLE_STALE_COUNT`. #343 did that for
+ * no chat, which is `NO_REPLAY_STALE_COUNT`. #343 did that for
  * three months while everything above read healthy.
  *
  * The rows are grouped by kind and never by what a target id looks like.
@@ -343,13 +346,25 @@ export async function health(
 
   const { results } = await env.DB.prepare(
     `SELECT kind, CASE WHEN state = 'pending' AND next_attempt_at > ?1 THEN 'waiting' ELSE state END AS state,
-            count(*) AS n, max(updated_at) AS at, max(attempts) AS attempts, min(next_attempt_at) AS due,
-            sum(updated_at >= ?2) AS recent
+            count(*) AS n, max(updated_at) AS at, max(attempts) AS attempts, min(next_attempt_at) AS due
        FROM collect_task
       GROUP BY 1, 2`,
   )
-    .bind(formatTimestamp(now), formatTimestamp(new Date(now.getTime() - RECENTLY_UNAVAILABLE_DAYS * 86_400_000)))
+    .bind(formatTimestamp(now))
     .all<TaskState>();
+
+  const withoutReplay =
+    (await env.DB.prepare(
+      `SELECT count(*) AS n
+         FROM collect_task t
+         JOIN video v ON v.video_id = t.target_id
+        WHERE t.kind = 'chat_replay'
+          AND t.state = 'unavailable'
+          AND t.updated_at >= ?1
+          AND v.availability NOT IN ('private', 'unavailable')`,
+    )
+      .bind(formatTimestamp(new Date(now.getTime() - NO_REPLAY_RECENT_DAYS * 86_400_000)))
+      .first<number>('n')) ?? 0;
 
   /**
    * The newest updated_at among this job's rows in the states named, or among
@@ -373,11 +388,12 @@ export async function health(
       // point of reading this one.
       const lastActivityAt = newest(kind);
       const queued = countOf(results, kind, 'pending', 'running');
-      const recentlyUnavailable = rowOf(results, kind, 'unavailable')?.recent ?? 0;
+      const recentlyWithoutReplay = job === 'chat-replay' ? withoutReplay : null;
 
       // Since when there has been work and no sign of anyone at it: the last
-      // write, or the moment the work came due if that is later.
-      const due = rowOf(results, kind, 'pending')?.due ?? null;
+      // write, or the moment the work came due if that is later. A video in
+      // hand was work already, so with one of those it is the last write.
+      const due = rowOf(results, kind, 'running') ? null : (rowOf(results, kind, 'pending')?.due ?? null);
       const idleSince = lastActivityAt !== null && due !== null && due > lastActivityAt ? due : lastActivityAt;
 
       // chat-replay's queue empties on a normal day once it has caught up
@@ -388,7 +404,7 @@ export async function health(
       const stale =
         job === 'chat-replay'
           ? (queued > 0 && isTimestampStale(idleSince, CHAT_REPLAY_ACTIVITY_STALE_MINUTES, now)) ||
-            recentlyUnavailable >= CHAT_REPLAY_UNAVAILABLE_STALE_COUNT
+            withoutReplay >= NO_REPLAY_STALE_COUNT
           : isTimestampStale(lastSuccessAt, JOB_SUCCESS_STALE_MINUTES, now);
 
       return {
@@ -401,7 +417,7 @@ export async function health(
         lastFailureAt: newest(kind, 'failed'),
         maxAttempts: worstAttempts(results, kind),
         unavailable: countOf(results, kind, 'unavailable'),
-        recentlyUnavailable,
+        recentlyWithoutReplay,
         stale,
       };
     }),

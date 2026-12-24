@@ -4,9 +4,9 @@ import { health, isUnhealthy, statusFor } from '../src/api/health';
 import { BACKED_UP_TABLES, backupKey } from '../src/lib/backup';
 import {
   CHAT_REPLAY_ACTIVITY_STALE_MINUTES,
-  CHAT_REPLAY_UNAVAILABLE_STALE_COUNT,
   JOB_SUCCESS_STALE_MINUTES,
-  RECENTLY_UNAVAILABLE_DAYS,
+  NO_REPLAY_RECENT_DAYS,
+  NO_REPLAY_STALE_COUNT,
 } from '../src/lib/health-thresholds';
 import { formatTimestamp } from '../src/lib/time';
 
@@ -208,7 +208,7 @@ describe('health', () => {
       lastFailureAt: null,
       maxAttempts: 0,
       unavailable: 0,
-      recentlyUnavailable: 0,
+      recentlyWithoutReplay: 0,
       // Not stale: chat-replay is graded on queued > 0, not on
       // lastSuccessAt, and an empty queue is what caught up looks like.
       stale: false,
@@ -538,48 +538,55 @@ describe('stale jobs', () => {
     });
   });
 
-  // #343 lost 260 streams this way over three months, with every field above
-  // reading healthy: a video settled as having no chat is nobody's failure.
-  test('chat-replay is stale when it has lately settled too many videos as having no chat', async () => {
-    const settle = (from: number, to: number, at: string) =>
-      Promise.all(
-        Array.from({ length: to - from }, (_, index) =>
-          insertTask('chat_replay', `v${from + index}`, 'unavailable', at, 0),
-        ),
-      );
-    const chatReplay = async () => (await health(env, NOW)).jobs.find((job) => job.job === 'chat-replay');
+  // A task left running is work nobody is at, whatever else comes due: the
+  // grace for a wait that has just ended is not for it.
+  test('chat-replay stays stale over an abandoned video when another comes due', async () => {
+    await insertTask('chat_replay', 'v1', 'running', minutesAgo(CHAT_REPLAY_ACTIVITY_STALE_MINUTES + 1));
+    await insertTask('chat_replay', 'v2', 'pending', minutesAgo(30), 0, minutesAgo(0));
 
-    // The ones settled before the window are history, however many there are.
-    await settle(100, 130, minutesAgo(RECENTLY_UNAVAILABLE_DAYS * 24 * 60 + 1));
-    await settle(0, CHAT_REPLAY_UNAVAILABLE_STALE_COUNT - 1, minutesAgo(60));
-
-    expect(await chatReplay()).toMatchObject({
-      unavailable: 30 + CHAT_REPLAY_UNAVAILABLE_STALE_COUNT - 1,
-      recentlyUnavailable: CHAT_REPLAY_UNAVAILABLE_STALE_COUNT - 1,
-      stale: false,
-    });
-
-    await settle(50, 51, minutesAgo(RECENTLY_UNAVAILABLE_DAYS * 24 * 60));
-
-    expect(await chatReplay()).toMatchObject({
-      recentlyUnavailable: CHAT_REPLAY_UNAVAILABLE_STALE_COUNT,
+    expect((await health(env, NOW)).jobs.find((job) => job.job === 'chat-replay')).toMatchObject({
+      queued: 2,
       stale: true,
     });
   });
 
-  // A streamer taking a playlist down is not this site breaking.
-  test('videos that went away do not make video-update stale', async () => {
-    await insertTask('video_update', 'done', 'done', minutesAgo(1));
-    await Promise.all(
-      Array.from({ length: CHAT_REPLAY_UNAVAILABLE_STALE_COUNT * 2 }, (_, index) =>
-        insertTask('video_update', `v${index}`, 'unavailable', minutesAgo(1)),
-      ),
-    );
+  // #343 lost 260 streams this way over three months, with every field above
+  // reading healthy: a video settled as having no chat is nobody's failure.
+  test('chat-replay is stale when it has lately settled too many videos as having no chat', async () => {
+    const settle = async (from: number, to: number, at: string, availability = 'public') => {
+      for (let index = from; index < to; index++) {
+        await insertVideo(`v${index}`, 'UCaaa');
+        await env.DB.prepare('UPDATE video SET availability = ?2 WHERE video_id = ?1')
+          .bind(`v${index}`, availability)
+          .run();
+        await insertTask('chat_replay', `v${index}`, 'unavailable', at, 0);
+      }
+    };
+    const chatReplay = async () => (await health(env, NOW)).jobs.find((job) => job.job === 'chat-replay');
 
-    expect((await health(env, NOW)).jobs.find((job) => job.job === 'video-update')).toMatchObject({
-      recentlyUnavailable: CHAT_REPLAY_UNAVAILABLE_STALE_COUNT * 2,
+    await insertChannel('UCaaa');
+    // The ones settled before the window are history, however many there are,
+    // and one whose video went away says nothing about reading replays.
+    await settle(100, 110, minutesAgo(NO_REPLAY_RECENT_DAYS * 24 * 60 + 1));
+    await settle(200, 210, minutesAgo(60), 'private');
+    await settle(300, 310, minutesAgo(60), 'unavailable');
+    await settle(0, NO_REPLAY_STALE_COUNT - 1, minutesAgo(60));
+
+    expect(await chatReplay()).toMatchObject({
+      unavailable: 30 + NO_REPLAY_STALE_COUNT - 1,
+      recentlyWithoutReplay: NO_REPLAY_STALE_COUNT - 1,
       stale: false,
     });
+
+    await settle(50, 51, minutesAgo(NO_REPLAY_RECENT_DAYS * 24 * 60));
+
+    expect(await chatReplay()).toMatchObject({ recentlyWithoutReplay: NO_REPLAY_STALE_COUNT, stale: true });
+  });
+
+  test('only chat-replay counts the streams without a replay', async () => {
+    const { jobs } = await health(env, NOW);
+
+    expect(jobs.filter((job) => job.recentlyWithoutReplay !== null).map((job) => job.job)).toEqual(['chat-replay']);
   });
 });
 

@@ -810,6 +810,19 @@ describe('runChatReplay', () => {
       expect((await allTasks())[0]).toMatchObject({ state: 'unavailable', next_attempt_at: null });
     });
 
+    test('does not wait for ever on a video whose end has gone missing', async () => {
+      await insertVideo('vid-no-end', null);
+      await queue('vid-no-end');
+
+      vi.setSystemTime(new Date('2026-01-02T23:50:00Z'));
+      await runChatReplay(env, serves([noReplay()]));
+      expect((await allTasks())[0]).toMatchObject({ state: 'pending' });
+
+      vi.setSystemTime(new Date('2026-01-03T00:20:00Z'));
+      await runChatReplay(env, serves([noReplay()]));
+      expect((await allTasks())[0]).toMatchObject({ state: 'unavailable' });
+    });
+
     // Waiting for one replay must not hold up the streams that have theirs.
     test('counts another video while one is waiting for its replay', async () => {
       await insertVideo('vid-waiting');

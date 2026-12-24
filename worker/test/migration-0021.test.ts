@@ -58,6 +58,9 @@ describe('migration 0021', () => {
     await insertStream('counted', { state: 'done', messages: 5 });
     await insertStream('gone', { availability: 'private' });
     await insertStream('other-job', { kind: 'video_update' });
+    await env.DB.prepare(
+      `INSERT INTO chat_author (video_id, author_id) VALUES ('early', 'author-1'), ('before', 'author-1')`,
+    ).run();
 
     await env.DB.batch(MIGRATION.queries.map((query) => env.DB.prepare(query)));
 
@@ -76,8 +79,12 @@ describe('migration 0021', () => {
 
     for (const row of results.filter(({ state }) => state === 'pending')) {
       expect(row.attempts).toEqual(0);
-      expect(Date.parse(row.next_attempt_at!) - Date.parse(row.updated_at)).toEqual(10 * 60_000);
+      expect(Date.parse(row.next_attempt_at!) - Date.parse(row.updated_at)).toEqual(60 * 60_000);
     }
+
+    // Left by a count that was given up part-way; one starting over must not
+    // add to it.
+    expect((await env.DB.prepare('SELECT video_id FROM chat_author').all()).results).toEqual([{ video_id: 'before' }]);
 
     expect(results.filter(({ state }) => state !== 'pending').every((row) => row.updated_at === SETTLED_AT)).toBe(true);
   });
