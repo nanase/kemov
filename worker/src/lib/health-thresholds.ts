@@ -34,6 +34,17 @@ export const JOB_SUCCESS_STALE_MINUTES = 35;
 export const CHAT_REPLAY_ACTIVITY_STALE_MINUTES = 10;
 
 /**
+ * How far back `/api/health` counts the streams chat-replay has settled as
+ * having no replay, and how many of them make the job stale.
+ *
+ * A stream with no replay is rare: of the 28 there were by 2026-12-24, no
+ * seven days held more than three. #343 settled about twenty a week for three
+ * months with nothing to say so. Five sits between the two.
+ */
+export const NO_REPLAY_RECENT_DAYS = 7;
+export const NO_REPLAY_STALE_COUNT = 5;
+
+/**
  * `daysAgo` a backed-up table reads on a night nothing went wrong.
  *
  * A table replaced whole each night writes today's date; a table with a
