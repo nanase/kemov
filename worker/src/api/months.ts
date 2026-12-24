@@ -126,7 +126,9 @@ async function listChannels(db: D1Database): Promise<ChannelRow[]> {
  *
  * Chat is the one that is not left at that (#342): `chat_missing` counts the
  * streams its sums leave out. A stream that has yet to begin has no chat to
- * read, and is not one of them.
+ * read, and is not one of them. All four are of streams alone: a stream an
+ * override turned into a video keeps its chat, which would otherwise be summed
+ * without being counted.
  */
 async function monthlyTotals(db: D1Database): Promise<AggregateRow[]> {
   const { results } = await db
@@ -138,8 +140,8 @@ async function monthlyTotals(db: D1Database): Promise<AggregateRow[]> {
               SUM(CASE WHEN type = 'video' THEN 1 ELSE 0 END) AS videos,
               SUM(CASE WHEN type = 'shorts' THEN 1 ELSE 0 END) AS shorts,
               SUM(CASE WHEN type = 'streaming' THEN COALESCE(duration_seconds, 0) ELSE 0 END) AS stream_seconds,
-              SUM(COALESCE(chat_message_count, 0)) AS chat_messages,
-              SUM(COALESCE(chat_unique_user_count, 0)) AS chat_unique_users,
+              SUM(CASE WHEN type = 'streaming' THEN COALESCE(chat_message_count, 0) ELSE 0 END) AS chat_messages,
+              SUM(CASE WHEN type = 'streaming' THEN COALESCE(chat_unique_user_count, 0) ELSE 0 END) AS chat_unique_users,
               SUM(CASE WHEN type = 'streaming' AND chat_message_count IS NOT NULL THEN 1 ELSE 0 END) AS chat_streams,
               SUM(CASE WHEN type = 'streaming' AND chat_message_count IS NULL AND actual_start_time IS NOT NULL
                        THEN 1 ELSE 0 END) AS chat_missing,

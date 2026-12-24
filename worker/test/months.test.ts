@@ -251,6 +251,26 @@ describe('monthsSeries', () => {
       expect((await read()).channels).toEqual([{ messages: 0, users: 0, streams: 0, missing: 0 }]);
     });
 
+    // An override leaves the chat that was read on the row.
+    test('leaves the chat of a stream overridden to a video out of the sums as well', async () => {
+      await insertChannel('UCaaa', '2026-09-01');
+      await insertVideo('stream', 'UCaaa', {
+        publishedAt: START,
+        actualStartTime: START,
+        chatMessageCount: 100,
+        chatUniqueUserCount: 10,
+      });
+      await insertVideo('overridden', 'UCaaa', {
+        publishedAt: START,
+        actualStartTime: START,
+        chatMessageCount: 50,
+        chatUniqueUserCount: 5,
+      });
+      await insertOverride('overridden', { type: 'video' });
+
+      expect((await read()).channels).toEqual([{ messages: 100, users: 10, streams: 1, missing: 0 }]);
+    });
+
     // The sum of a member with nothing published and one with nothing read is
     // not the first one's zero.
     test('leaves the total null while no member has any that was read', async () => {

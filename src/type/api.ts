@@ -366,13 +366,17 @@ export type MonthSeriesName = (typeof MONTH_SERIES)[number];
 
 export type ChannelMonths = { channelId: string } & Record<MonthSeriesName, (number | null)[]>;
 
-/** The series of the sum that can have a hole in them. */
-const CHAT_SUMS = ['chatMessages', 'chatUniqueUsers'] as const satisfies readonly MonthSeriesName[];
+/** The two that say how much of the chat was read. */
+const CHAT_READINGS = ['chatStreams', 'chatMissing'] as const satisfies readonly MonthSeriesName[];
 
-type ChatSum = (typeof CHAT_SUMS)[number];
+/** The series of the sum that can have a hole in them. */
+const CHAT_SERIES = ['chatMessages', 'chatUniqueUsers', ...CHAT_READINGS] as const satisfies readonly MonthSeriesName[];
+
+type ChatSeries = (typeof CHAT_SERIES)[number];
 
 /** The same series for every member at once. */
-export type MonthTotals = Record<Exclude<MonthSeriesName, ChatSum>, number[]> & Record<ChatSum, (number | null)[]>;
+export type MonthTotals = Record<Exclude<MonthSeriesName, ChatSeries>, number[]> &
+  Record<ChatSeries, (number | null)[]>;
 
 export interface MonthsSeries {
   /** The newest reading behind these numbers, or null when there is none yet. */
@@ -395,13 +399,28 @@ function readCounts(value: unknown, path: string, name: string): (number | null)
   return readEach(field(value, name, path), `${path}.${name}`, (v, p) => readOrNull(v, p, readCount));
 }
 
+/**
+ * How much of the chat was read, month by month: unknown throughout where the
+ * answer does not say. One kept in a cache from before the two series were
+ * added has everything else the pages draw (#342).
+ */
+function readChatReadings(value: unknown, path: string, name: string): (number | null)[] {
+  return typeof value === 'object' && value !== null && !(name in value)
+    ? readCounts(value, path, 'streams').map(() => null)
+    : readCounts(value, path, name);
+}
+
+const isOneOf = (names: readonly MonthSeriesName[], name: MonthSeriesName) => names.includes(name);
+
 function readChannelMonths(value: unknown, path: string): ChannelMonths {
   return {
     channelId: readString(field(value, 'channelId', path), `${path}.channelId`),
-    ...(Object.fromEntries(MONTH_SERIES.map((name) => [name, readCounts(value, path, name)])) as Record<
-      MonthSeriesName,
-      (number | null)[]
-    >),
+    ...(Object.fromEntries(
+      MONTH_SERIES.map((name) => [
+        name,
+        isOneOf(CHAT_READINGS, name) ? readChatReadings(value, path, name) : readCounts(value, path, name),
+      ]),
+    ) as Record<MonthSeriesName, (number | null)[]>),
   };
 }
 
@@ -409,9 +428,11 @@ function readMonthTotals(value: unknown, path: string): MonthTotals {
   return Object.fromEntries(
     MONTH_SERIES.map((name) => [
       name,
-      (CHAT_SUMS as readonly MonthSeriesName[]).includes(name)
-        ? readCounts(value, path, name)
-        : readEach(field(value, name, path), `${path}.${name}`, readCount),
+      isOneOf(CHAT_READINGS, name)
+        ? readChatReadings(value, path, name)
+        : isOneOf(CHAT_SERIES, name)
+          ? readCounts(value, path, name)
+          : readEach(field(value, name, path), `${path}.${name}`, readCount),
     ]),
   ) as MonthTotals;
 }

@@ -74,6 +74,24 @@ describe('readMonthsSeries', () => {
     expect(readMonthsSeries(body).total.chatMessages).toEqual([0, null, 120]);
   });
 
+  // A cache can hold an answer from before the two were added (#342).
+  test('reads an answer that does not say how much of the chat was read', () => {
+    const without = (body: object) =>
+      Object.fromEntries(Object.entries(body).filter(([name]) => name !== 'chatStreams' && name !== 'chatMissing'));
+    const series = readMonthsSeries({
+      ...MONTHS,
+      channels: MONTHS.channels.map(without),
+      total: without(MONTHS.total),
+    });
+
+    expect(series.channels[0]).toMatchObject({
+      chatMessages: [null, 500, 120],
+      chatStreams: [null, null, null],
+      chatMissing: [null, null, null],
+    });
+    expect(series.total.chatMissing).toEqual([null, null, null]);
+  });
+
   test('refuses a body missing a series', () => {
     const { views, ...rest } = MONTHS.channels[0]!;
 
