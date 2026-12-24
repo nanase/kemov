@@ -2,7 +2,12 @@ import { env } from 'cloudflare:test';
 
 import { health, isUnhealthy, statusFor } from '../src/api/health';
 import { BACKED_UP_TABLES, backupKey } from '../src/lib/backup';
-import { CHAT_REPLAY_ACTIVITY_STALE_MINUTES, JOB_SUCCESS_STALE_MINUTES } from '../src/lib/health-thresholds';
+import {
+  CHAT_REPLAY_ACTIVITY_STALE_MINUTES,
+  CHAT_REPLAY_UNAVAILABLE_STALE_COUNT,
+  JOB_SUCCESS_STALE_MINUTES,
+  RECENTLY_UNAVAILABLE_DAYS,
+} from '../src/lib/health-thresholds';
 import { formatTimestamp } from '../src/lib/time';
 
 /**
@@ -42,12 +47,13 @@ async function insertTask(
   state: string,
   updatedAt = '2026-09-07T12:00:00Z',
   attempts = 1,
+  nextAttemptAt: string | null = null,
 ): Promise<void> {
   await env.DB.prepare(
     `INSERT INTO collect_task (kind, target_id, state, attempts, next_attempt_at, updated_at)
-     VALUES (?1, ?2, ?3, ?5, NULL, ?4)`,
+     VALUES (?1, ?2, ?3, ?5, ?6, ?4)`,
   )
-    .bind(kind, targetId, state, updatedAt, attempts)
+    .bind(kind, targetId, state, updatedAt, attempts, nextAttemptAt)
     .run();
 }
 
@@ -197,10 +203,12 @@ describe('health', () => {
       lastSuccessAt: null,
       lastActivityAt: null,
       queued: 0,
+      waiting: 0,
       failing: 0,
       lastFailureAt: null,
       maxAttempts: 0,
       unavailable: 0,
+      recentlyUnavailable: 0,
       // Not stale: chat-replay is graded on queued > 0, not on
       // lastSuccessAt, and an empty queue is what caught up looks like.
       stale: false,
@@ -475,6 +483,102 @@ describe('stale jobs', () => {
     expect((await health(env, NOW)).jobs.find((job) => job.job === 'chat-replay')).toMatchObject({
       queued: 1,
       stale: true,
+    });
+  });
+
+  // A replay that has not appeared yet is asked for again later (#343).
+  // Nothing is meant to happen until then, so the quiet is not a stoppage.
+  test('chat-replay waiting for a replay to appear is not work queued, and not stale', async () => {
+    await insertTask('chat_replay', 'v1', 'pending', minutesAgo(25), 0, minutesAgo(-5));
+
+    expect((await health(env, NOW)).jobs.find((job) => job.job === 'chat-replay')).toMatchObject({
+      queued: 0,
+      waiting: 1,
+      stale: false,
+    });
+  });
+
+  // The next tick is what takes it, and it is up to a minute away. Read
+  // against the last write alone, every wait would end in a false alarm.
+  test('chat-replay is not stale in the moment a wait is over', async () => {
+    await insertTask('chat_replay', 'v1', 'pending', minutesAgo(30), 0, minutesAgo(0));
+
+    expect((await health(env, NOW)).jobs.find((job) => job.job === 'chat-replay')).toMatchObject({
+      queued: 1,
+      waiting: 0,
+      stale: false,
+    });
+  });
+
+  test('chat-replay is stale when nobody takes a video whose wait is over', async () => {
+    await insertTask(
+      'chat_replay',
+      'v1',
+      'pending',
+      minutesAgo(30 + CHAT_REPLAY_ACTIVITY_STALE_MINUTES),
+      0,
+      minutesAgo(CHAT_REPLAY_ACTIVITY_STALE_MINUTES),
+    );
+
+    expect((await health(env, NOW)).jobs.find((job) => job.job === 'chat-replay')).toMatchObject({
+      queued: 1,
+      stale: true,
+    });
+  });
+
+  // Read from the video due longest, or one that has only just come due would
+  // hide the rest.
+  test('chat-replay is graded on the video that has been due longest', async () => {
+    await insertTask('chat_replay', 'v1', 'pending', minutesAgo(60), 0, minutesAgo(30));
+    await insertTask('chat_replay', 'v2', 'pending', minutesAgo(30), 0, minutesAgo(0));
+
+    expect((await health(env, NOW)).jobs.find((job) => job.job === 'chat-replay')).toMatchObject({
+      queued: 2,
+      stale: true,
+    });
+  });
+
+  // #343 lost 260 streams this way over three months, with every field above
+  // reading healthy: a video settled as having no chat is nobody's failure.
+  test('chat-replay is stale when it has lately settled too many videos as having no chat', async () => {
+    const settle = (from: number, to: number, at: string) =>
+      Promise.all(
+        Array.from({ length: to - from }, (_, index) =>
+          insertTask('chat_replay', `v${from + index}`, 'unavailable', at, 0),
+        ),
+      );
+    const chatReplay = async () => (await health(env, NOW)).jobs.find((job) => job.job === 'chat-replay');
+
+    // The ones settled before the window are history, however many there are.
+    await settle(100, 130, minutesAgo(RECENTLY_UNAVAILABLE_DAYS * 24 * 60 + 1));
+    await settle(0, CHAT_REPLAY_UNAVAILABLE_STALE_COUNT - 1, minutesAgo(60));
+
+    expect(await chatReplay()).toMatchObject({
+      unavailable: 30 + CHAT_REPLAY_UNAVAILABLE_STALE_COUNT - 1,
+      recentlyUnavailable: CHAT_REPLAY_UNAVAILABLE_STALE_COUNT - 1,
+      stale: false,
+    });
+
+    await settle(50, 51, minutesAgo(RECENTLY_UNAVAILABLE_DAYS * 24 * 60));
+
+    expect(await chatReplay()).toMatchObject({
+      recentlyUnavailable: CHAT_REPLAY_UNAVAILABLE_STALE_COUNT,
+      stale: true,
+    });
+  });
+
+  // A streamer taking a playlist down is not this site breaking.
+  test('videos that went away do not make video-update stale', async () => {
+    await insertTask('video_update', 'done', 'done', minutesAgo(1));
+    await Promise.all(
+      Array.from({ length: CHAT_REPLAY_UNAVAILABLE_STALE_COUNT * 2 }, (_, index) =>
+        insertTask('video_update', `v${index}`, 'unavailable', minutesAgo(1)),
+      ),
+    );
+
+    expect((await health(env, NOW)).jobs.find((job) => job.job === 'video-update')).toMatchObject({
+      recentlyUnavailable: CHAT_REPLAY_UNAVAILABLE_STALE_COUNT * 2,
+      stale: false,
     });
   });
 });

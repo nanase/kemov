@@ -125,6 +125,24 @@ const DISCOVERY_MINUTE = 10;
 /** How long a claimed video stays claimed before another tick may retake it. */
 const LEASE_MINUTES = 15;
 
+/**
+ * How long after a stream ends an answer with no replay is taken to mean "not
+ * yet" rather than "there is none", and how often such a video is asked for
+ * again meanwhile.
+ *
+ * YouTube makes the replay some time after the end, and until then answers
+ * exactly as it does for a video that will never have one. A stream reaches
+ * this job 11 to 21 minutes after it ends; believing the first answer lost 260
+ * of the 300 or so that ended between 2026-09-10 and 2026-12-23, every one of
+ * which had a replay when asked again (#343).
+ *
+ * Two days, because the ways of being wrong do not weigh the same: settling is
+ * for good, while a stream with no replay costs one request each half hour
+ * until then, and there is about one a month.
+ */
+const REPLAY_WAIT_HOURS = 48;
+const REPLAY_RECHECK_MINUTES = 30;
+
 /** The first retry delay, doubled per consecutive failure up to the cap. */
 const RETRY_BASE_MINUTES = 5;
 const RETRY_MAX_MINUTES = 360;
@@ -399,16 +417,24 @@ async function readReplayPage(continuation: string, fetchImpl: typeof fetch): Pr
   }
 }
 
-/** What this job reads out of `video`: half of the continuation, and whether there is a video left. */
+/** What this job reads out of `video`: half of the continuation, whether there is a video left, and when it ended. */
 interface VideoRow {
   channel_id: string;
   availability: Availability;
+  actual_end_time: string | null;
 }
 
-/** The channel a video belongs to, which is half of its continuation, and what became of the video. */
+/** Whether a stream ended recently enough that its replay may still be on its way. */
+function mayStillAppear(endedAt: string | null, now: Date): boolean {
+  // Only an ended stream is queued, so a null is one YouTube has since taken
+  // the end back from. That is not an ended stream without a replay.
+  return endedAt === null || now.getTime() - new Date(endedAt).getTime() < REPLAY_WAIT_HOURS * 3_600_000;
+}
+
+/** The channel a video belongs to, which is half of its continuation, what became of the video, and when it ended. */
 async function videoOf(db: D1Database, videoId: string): Promise<VideoRow> {
   const row = await db
-    .prepare('SELECT channel_id, availability FROM video WHERE video_id = ?1')
+    .prepare('SELECT channel_id, availability, actual_end_time FROM video WHERE video_id = ?1')
     .bind(videoId)
     .first<VideoRow>();
 
@@ -462,8 +488,8 @@ function authorInserts(
 /**
  * Settles a video as having nothing to read.
  *
- * Two ways lead here. The replay answered without an envelope, which says the
- * video is there and its chat is not; or `video.availability` says the video
+ * Two ways lead here. The replay answered without an envelope long enough
+ * after the end, which says the video is there and its chat is not; or `video.availability` says the video
  * itself is not there (#100). The schema's 'unavailable' covers both - it
  * means confirmed absent, an answer rather than a surrender - and which of the
  * two it was stays readable in `video.availability`, so `collect_task` needs
@@ -563,6 +589,27 @@ async function releaseForNextTick(db: D1Database, videoId: string, lease: string
 }
 
 /**
+ * Puts off a video whose replay has not appeared yet.
+ *
+ * 'pending' with a time still to come, rather than 'failed': the endpoint
+ * answered and nothing went wrong, so it belongs neither in the failures
+ * /api/health counts nor on the admin site's list of them. No cursor to keep,
+ * because this only happens before anything has been counted.
+ */
+async function waitForReplay(db: D1Database, videoId: string, lease: string, now: Date): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `UPDATE collect_task
+         SET state = 'pending', attempts = 0, next_attempt_at = ?1, updated_at = ?2
+       WHERE kind = 'chat_replay' AND target_id = ?3 AND next_attempt_at = ?4`,
+    )
+    .bind(plusMinutes(now, REPLAY_RECHECK_MINUTES), formatTimestamp(now), videoId, lease)
+    .run();
+
+  return held(result);
+}
+
+/**
  * Writes the last page and the two counts it completes, then clears the
  * working rows.
  *
@@ -650,7 +697,7 @@ async function collectOne(
   // whether anything has ever been counted for this video. Null means nothing
   // has - not by an earlier tick, whose progress would be in the cursor, and
   // not by this one - and that is what makes an answer with no envelope a
-  // video without a replay rather than a broken reply.
+  // video without a replay, or one still to get it, rather than a broken reply.
   let landed: Progress | null = opened && { continuation: opened.continuation, messages: opened.messages };
 
   // How many times a page had to be asked for twice, summed over the run, and
@@ -707,13 +754,25 @@ async function collectOne(
       stalled += read.stalled;
 
       if (!replay) {
-        // No envelope at all. On the first page of a video nothing has read
-        // that had one, so this is the confirmed absence the schema means by
-        // 'unavailable': the video has no chat replay. Later on it would be a
-        // broken answer instead, because a replay that has run out keeps its
-        // envelope and drops only the continuation inside it.
+        // No envelope at all. After a page has landed it is a broken answer,
+        // because a replay that has run out keeps its envelope and drops only
+        // the continuation inside it. On the first page it is a replay that
+        // is not there: not yet, if the stream has only just ended, and
+        // otherwise the confirmed absence the schema means by 'unavailable'.
         if (landed) {
           throw new Error('the replay response carried no liveChatContinuation');
+        }
+
+        if (mayStillAppear(video.actual_end_time, now)) {
+          if (!(await waitForReplay(db, task.target_id, lease, now))) {
+            console.warn(`chat-replay: ${task.target_id} was taken by another tick before it could be put off`);
+            return;
+          }
+
+          console.log(
+            `chat-replay: ${task.target_id} has no chat replay yet; asking again in ${REPLAY_RECHECK_MINUTES} minutes`,
+          );
+          return;
         }
 
         if (!(await recordAbsent(db, task.target_id, lease, now))) {

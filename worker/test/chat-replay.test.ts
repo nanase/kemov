@@ -24,6 +24,10 @@ interface VideoRow {
 const SCANNING_MINUTE = new Date('2026-01-01T00:10:00Z');
 const QUIET_MINUTE = new Date('2026-01-01T00:11:00Z');
 
+// A stream that ended this long before either of those has had its two days
+// for a replay to appear, so an answer without one is believed.
+const LONG_OVER = '2025-12-30T00:10:00Z';
+
 /**
  * Every column `video` requires, so a test can say what it means: a stream
  * that ended and has no chat count yet. #63 owns the real writer.
@@ -748,7 +752,7 @@ describe('runChatReplay', () => {
     // the replay endpoint answers the video's own continuation with no
     // envelope at all, on the first page, before anything has been counted.
     test('settles a video whose replay is absent as unavailable, not as a failure', async () => {
-      await insertVideo('vid-nochat');
+      await insertVideo('vid-nochat', LONG_OVER);
       await queue('vid-nochat');
 
       await runChatReplay(env, serves([noReplay()]));
@@ -759,13 +763,76 @@ describe('runChatReplay', () => {
       expect((await allVideos())[0]).toMatchObject({ chat_message_count: null });
     });
 
+    // YouTube makes the replay some time after a stream ends, and answers the
+    // same way until it has: one read eleven minutes in was settled as having
+    // no chat, and 260 streams lost theirs that way (#343).
+    test('keeps a video whose replay has not appeared yet, and asks again later', async () => {
+      await insertVideo('vid-just-ended');
+      await queue('vid-just-ended', { attempts: 3 });
+
+      await runChatReplay(env, serves([noReplay()]));
+
+      // Not a failure: the endpoint answered, so nothing is backing off.
+      expect(await allTasks()).toEqual([
+        {
+          target_id: 'vid-just-ended',
+          state: 'pending',
+          attempts: 0,
+          cursor: null,
+          next_attempt_at: '2026-01-01T00:40:00Z',
+          checked_at: null,
+        },
+      ]);
+
+      vi.setSystemTime(new Date('2026-01-01T00:39:00Z'));
+      const early = vi.fn<typeof fetch>();
+      await runChatReplay(env, early);
+      expect(early).not.toHaveBeenCalled();
+
+      vi.setSystemTime(new Date('2026-01-01T00:40:00Z'));
+      await runChatReplay(env, serves([replayPage(['author-1', 'author-2'])]));
+
+      expect((await allTasks())[0]).toMatchObject({ state: 'done', next_attempt_at: null });
+      expect((await allVideos())[0]).toMatchObject({ chat_message_count: 2, chat_unique_user_count: 2 });
+    });
+
+    test('goes on asking until two days after the end, and settles it then', async () => {
+      await insertVideo('vid-nochat', '2025-12-30T00:10:01Z');
+      await queue('vid-nochat');
+
+      await runChatReplay(env, serves([noReplay()]));
+
+      expect((await allTasks())[0]).toMatchObject({ state: 'pending' });
+
+      vi.setSystemTime(new Date('2026-01-01T00:40:00Z'));
+      await runChatReplay(env, serves([noReplay()]));
+
+      expect((await allTasks())[0]).toMatchObject({ state: 'unavailable', next_attempt_at: null });
+    });
+
+    // Waiting for one replay must not hold up the streams that have theirs.
+    test('counts another video while one is waiting for its replay', async () => {
+      await insertVideo('vid-waiting');
+      await insertVideo('vid-ready');
+      await queue('vid-waiting', { dueAt: '2025-12-31T23:00:00Z' });
+      await queue('vid-ready');
+
+      await runChatReplay(env, serves([noReplay()]));
+      await runChatReplay(env, serves([replayPage(['author-1'])]));
+
+      expect(await allTasks()).toEqual([
+        expect.objectContaining({ target_id: 'vid-ready', state: 'done' }),
+        expect.objectContaining({ target_id: 'vid-waiting', state: 'pending' }),
+      ]);
+    });
+
     // Nothing comes back for a settled task, so working rows left behind by
     // one would sit there for good. A run that banks authors writes the cursor
     // in the same batch, and a cursor sends this answer down the failure path
     // instead - so the rows are seeded directly here. The delete guards that
     // reasoning rather than a state the flow is known to reach.
     test('clears any working rows when it settles a video as having no chat', async () => {
-      await insertVideo('vid-gone-chat');
+      await insertVideo('vid-gone-chat', LONG_OVER);
       await queue('vid-gone-chat');
       await env.DB.prepare("INSERT INTO chat_author (video_id, author_id) VALUES ('vid-gone-chat', 'author-1')").run();
 

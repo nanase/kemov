@@ -256,8 +256,8 @@ export function readReplayError(status: number): string {
  * That is not the end of a replay - a replay that has run out keeps the
  * envelope and drops only its continuation - it is a video that has no replay
  * to read. The caller decides which that means: on the first page it is a
- * confirmed absence, and after pages have already landed it is a broken
- * answer.
+ * replay YouTube has not made yet or never will, depending on how long ago the
+ * stream ended, and after pages have already landed it is a broken answer.
  */
 export function parseReplayPage(body: unknown): ReplayPage | null {
   const chat = (body as ReplayResponse)?.continuationContents?.liveChatContinuation;

@@ -2,11 +2,13 @@ import { BACKED_UP_TABLES, backupKey, dayOf, daysBetween, daysPresent, OMITTED_M
 import type { Env } from '../lib/env';
 import {
   CHAT_REPLAY_ACTIVITY_STALE_MINUTES,
+  CHAT_REPLAY_UNAVAILABLE_STALE_COUNT,
   isBackupStale,
   isRetentionStale,
   isTimestampStale,
   isVideoSweepBehind,
   JOB_SUCCESS_STALE_MINUTES,
+  RECENTLY_UNAVAILABLE_DAYS,
 } from '../lib/health-thresholds';
 import { formatTimestamp } from '../lib/time';
 
@@ -67,8 +69,14 @@ interface JobHealth {
    * separates them, because a failure gets written down too.
    */
   lastActivityAt: string | null;
-  /** Work waiting or in hand. For chat-replay this is the backlog, not trouble. */
+  /** Work due or in hand. For chat-replay this is the backlog, not trouble. */
   queued: number;
+  /**
+   * Targets put off until a set time without having failed: for chat-replay,
+   * streams whose replay YouTube has not made yet (#343). Apart from `queued`
+   * because nothing is meant to happen to them until then.
+   */
+  waiting: number;
   /** Targets it is backing off from and will try again. */
   failing: number;
   /**
@@ -95,11 +103,13 @@ interface JobHealth {
   /**
    * Targets it has settled as not there.
    *
-   * Not a fault: a deleted video is an answer. Worth reporting because a jump
-   * in it is how "the thing deciding what is unavailable has broken" would
-   * first show.
+   * Not a fault: a deleted video is an answer. A jump in it is how "the thing
+   * deciding what is unavailable has broken" first shows, and that is what
+   * the count below is for.
    */
   unavailable: number;
+  /** How many of those were settled within `RECENTLY_UNAVAILABLE_DAYS`. */
+  recentlyUnavailable: number;
   /** Whether this job has crossed #110's threshold and should be treated as down. */
   stale: boolean;
 }
@@ -189,10 +199,17 @@ interface TaskState {
   n: number;
   at: string | null;
   attempts: number | null;
+  /** The earliest next_attempt_at among them. */
+  due: string | null;
+  /** How many were last written within `RECENTLY_UNAVAILABLE_DAYS`. */
+  recent: number;
 }
 
 const countOf = (rows: TaskState[], kind: string, ...states: string[]) =>
   rows.filter((row) => row.kind === kind && states.includes(row.state)).reduce((total, row) => total + row.n, 0);
+
+const rowOf = (rows: TaskState[], kind: string, state: string) =>
+  rows.find((row) => row.kind === kind && row.state === state);
 
 /**
  * The highest attempts on a row of this job that is still failing.
@@ -201,8 +218,7 @@ const countOf = (rows: TaskState[], kind: string, ...states: string[]) =>
  * them: a settled row can carry a large one for ever, and reporting it would
  * be reporting trouble that is over.
  */
-const worstAttempts = (rows: TaskState[], kind: string) =>
-  rows.find((row) => row.kind === kind && row.state === 'failed')?.attempts ?? 0;
+const worstAttempts = (rows: TaskState[], kind: string) => rowOf(rows, kind, 'failed')?.attempts ?? 0;
 
 /**
  * Success is read from the newest 'done' row of that job's own kind, not from
@@ -249,7 +265,13 @@ const worstAttempts = (rows: TaskState[], kind: string) =>
  * How long is too long is #110's `CHAT_REPLAY_ACTIVITY_STALE_MINUTES`, read
  * only while `queued` is above zero for the reason above: a queue that is
  * empty because there is nothing left to count must not fire the same
- * threshold that a queue stuck behind a broken job would.
+ * threshold that a queue stuck behind a broken job would. A stream waiting for
+ * its replay is out of `queued` until its time comes, and the wait before it
+ * was due is not counted against the job (#343).
+ *
+ * One more thing makes chat-replay stale: settling too many videos as having
+ * no chat, which is `CHAT_REPLAY_UNAVAILABLE_STALE_COUNT`. #343 did that for
+ * three months while everything above read healthy.
  *
  * The rows are grouped by kind and never by what a target id looks like.
  * video_discover holds two sorts of target in one kind, a channel whose
@@ -320,10 +342,14 @@ export async function health(
   };
 
   const { results } = await env.DB.prepare(
-    `SELECT kind, state, count(*) AS n, max(updated_at) AS at, max(attempts) AS attempts
+    `SELECT kind, CASE WHEN state = 'pending' AND next_attempt_at > ?1 THEN 'waiting' ELSE state END AS state,
+            count(*) AS n, max(updated_at) AS at, max(attempts) AS attempts, min(next_attempt_at) AS due,
+            sum(updated_at >= ?2) AS recent
        FROM collect_task
-      GROUP BY kind, state`,
-  ).all<TaskState>();
+      GROUP BY 1, 2`,
+  )
+    .bind(formatTimestamp(now), formatTimestamp(new Date(now.getTime() - RECENTLY_UNAVAILABLE_DAYS * 86_400_000)))
+    .all<TaskState>();
 
   /**
    * The newest updated_at among this job's rows in the states named, or among
@@ -347,14 +373,22 @@ export async function health(
       // point of reading this one.
       const lastActivityAt = newest(kind);
       const queued = countOf(results, kind, 'pending', 'running');
+      const recentlyUnavailable = rowOf(results, kind, 'unavailable')?.recent ?? 0;
+
+      // Since when there has been work and no sign of anyone at it: the last
+      // write, or the moment the work came due if that is later.
+      const due = rowOf(results, kind, 'pending')?.due ?? null;
+      const idleSince = lastActivityAt !== null && due !== null && due > lastActivityAt ? due : lastActivityAt;
 
       // chat-replay's queue empties on a normal day once it has caught up
       // (see the comment above), so lastSuccessAt going stale is not on its
       // own trouble for it the way it is for the other three - only a queue
-      // that is not being worked on is.
+      // that is not being worked on is, or too many videos settled as having
+      // no chat.
       const stale =
         job === 'chat-replay'
-          ? queued > 0 && isTimestampStale(lastActivityAt, CHAT_REPLAY_ACTIVITY_STALE_MINUTES, now)
+          ? (queued > 0 && isTimestampStale(idleSince, CHAT_REPLAY_ACTIVITY_STALE_MINUTES, now)) ||
+            recentlyUnavailable >= CHAT_REPLAY_UNAVAILABLE_STALE_COUNT
           : isTimestampStale(lastSuccessAt, JOB_SUCCESS_STALE_MINUTES, now);
 
       return {
@@ -362,10 +396,12 @@ export async function health(
         lastSuccessAt,
         lastActivityAt,
         queued,
+        waiting: countOf(results, kind, 'waiting'),
         failing: countOf(results, kind, 'failed'),
         lastFailureAt: newest(kind, 'failed'),
         maxAttempts: worstAttempts(results, kind),
         unavailable: countOf(results, kind, 'unavailable'),
+        recentlyUnavailable,
         stale,
       };
     }),
